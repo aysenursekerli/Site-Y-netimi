@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}Güvenlik Paneli — Site Yönetim Sistemi{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
+  <div>
+    <h1 class="h4 fw-bold mb-1">Güvenlik & Giriş-Çıkış Kontrolü</h1>
+    <p class="text-muted small mb-0">Tek dokunuşla yaya/araç girişi oluşturun, beklenen misafirleri içeri alın ve çıkışları kaydedin.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <span class="badge-pill badge-inside py-2 px-3"><i class="bi bi-people-fill"></i> İçeride: {{ counts.inside_total }}</span>
+    <span class="badge-pill badge-inprogress py-2 px-3"><i class="bi bi-car-front-fill"></i> Araç: {{ counts.vehicles_inside }}</span>
+    <span class="badge-pill badge-expected py-2 px-3"><i class="bi bi-bell-fill"></i> Beklenen: {{ counts.expected_total }}</span>
+  </div>
+</div>
+
+<div class="row g-4">
+  {# ---------- SOL SÜTUN: HIZLI GİRİŞ KAYIT FORMU & BEKLENEN MİSAFİRLER ---------- #}
+  <div class="col-12 col-lg-5">
+    <div class="surface-card p-3 p-md-4 mb-4">
+      <h2 class="h6 fw-bold mb-3"><i class="bi bi-plus-circle-fill text-success me-2"></i>Hızlı Giriş Kaydı Oluştur</h2>
+      <form method="post" action="{{ url_for('security.create_entry') }}" data-entry-toggle-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="mb-3">
+          <div class="row g-2">
+            <div class="col-6">
+              <input type="radio" class="btn-check" name="entry_type" id="secTypeVeh" value="Araç" checked>
+              <label class="entry-toggle-btn w-100" for="secTypeVeh">
+                <i class="bi bi-car-front-fill d-block fs-4 mb-1"></i>Araç Girişi
+              </label>
+            </div>
+            <div class="col-6">
+              <input type="radio" class="btn-check" name="entry_type" id="secTypePed" value="Yaya">
+              <label class="entry-toggle-btn w-100" for="secTypePed">
+                <i class="bi bi-person-walking d-block fs-4 mb-1"></i>Yaya Girişi
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-3" data-plate-group>
+          <label class="form-label small fw-semibold">Araç Plakası</label>
+          <input type="text" name="plate_number" class="form-control form-control-lg text-uppercase fw-bold" placeholder="34 ABC 123">
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Ziyaretçi Adı Soyadı</label>
+          <input type="text" name="visitor_name" class="form-control" placeholder="Ad Soyad veya Firma Adı" required>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Gidilecek Daire</label>
+          <select name="apartment_id" class="form-select" required>
+            <option value="">Daire seçiniz...</option>
+            {% for apt in apartments %}
+              <option value="{{ apt.id }}">
+                {{ apt.block_name }} · Daire {{ apt.door_no }}{% if apt.resident_name %} ({{ apt.resident_name }}){% endif %}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label small fw-semibold">Ziyaret Nedeni</label>
+          <div class="row g-2">
+            {% for reason in visit_reasons %}
+              <div class="col-4">
+                <input type="radio" class="btn-check" name="visit_reason" id="reason_{{ loop.index }}" value="{{ reason }}" {% if loop.first %}checked{% endif %}>
+                <label class="btn btn-outline-secondary w-100 py-2" for="reason_{{ loop.index }}">{{ reason }}</label>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-emerald btn-touch w-100 shadow-sm">
+          <i class="bi bi-door-open-fill"></i> Giriş Kaydı Oluştur
+        </button>
+      </form>
+    </div>
+
+    {# ---------- BEKLENEN MİSAFİRLER (SAKİN ÖN BİLDİRİMLERİ) ---------- #}
+    <div class="surface-card p-3 p-md-4 border-warning border-opacity-50">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-bell-fill text-warning me-2"></i>Beklenen Misafirler (Ön Bildirim)</h2>
+        <span class="badge-pill badge-expected">{{ expected_guests|length }}</span>
+      </div>
+
+      {% if expected_guests %}
+        <div class="d-flex flex-column gap-3">
+          {% for eg in expected_guests %}
+            <div class="p-3 rounded-3 border bg-warning bg-opacity-10">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                <span class="fw-bold">{{ eg.visitor_name }}</span>
+                <span class="badge bg-dark rounded-pill">{{ eg.block_name }} D:{{ eg.door_no }}</span>
+              </div>
+              <div class="small text-muted mb-2">
+                {{ eg.entry_type }} · {{ eg.visit_reason }}
+                {% if eg.announced_by %} · Bildiren: {{ eg.announced_by }}{% endif %}
+              </div>
+              {% if eg.plate_number %}
+                <div class="mb-2"><span class="plate-tag"><span>{{ eg.plate_number }}</span></span></div>
+              {% endif %}
+              <form method="post" action="{{ url_for('security.checkin_preannounced', log_id=eg.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-emerald btn-touch w-100">
+                  <i class="bi bi-check2-circle"></i> Tek Tuşla İçeri Al
+                </button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Şu an site sakinlerinden beklenen ön bildirim bulunmuyor.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  {# ---------- SAĞ SÜTUN: AKTİF İÇERİDEKİLER LİSTESİ & BUGÜN ÇIKANLAR ---------- #}
+  <div class="col-12 col-lg-7">
+    <div class="surface-card p-3 p-md-4 mb-4">
+      <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mb-3">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-record-circle-fill text-success me-2"></i>Aktif İçeridekiler ({{ active_inside|length }})</h2>
+      </div>
+
+      {# Canlı + Sunucu Arama Kutusu #}
+      <form method="get" action="{{ url_for('security.dashboard') }}" class="mb-3">
+        <div class="input-group">
+          <span class="input-group-text bg-light"><i class="bi bi-search text-secondary"></i></span>
+          <input type="text" id="activeInsideLiveSearch" name="arama" value="{{ search_q }}"
+                 class="form-control" placeholder="Plaka, ziyaretçi adı veya daire ara (Örn: 34 KRC, A Blok 1)...">
+          {% if search_q %}
+            <a href="{{ url_for('security.dashboard') }}" class="btn btn-outline-secondary">Temizle</a>
+          {% endif %}
+        </div>
+      </form>
+
+      {% if active_inside %}
+        <div class="d-flex flex-column gap-3">
+          {% for item in active_inside %}
+            <div class="p-3 rounded-4 border bg-white shadow-sm"
+                 data-inside-item
+                 data-search-text="{{ item.visitor_name }} {{ item.plate_number or '' }} {{ item.block_name }} {{ item.door_no }} {{ item.visit_reason }}">
+              <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+                <div>
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="fw-bold fs-6">{{ item.visitor_name }}</span>
+                    <span class="badge bg-dark rounded-pill">{{ item.block_name }} D:{{ item.door_no }}</span>
+                    {% if item.is_pre_announced %}
+                      <span class="badge-pill badge-expected">Ön Bildirimli</span>
+                    {% endif %}
+                  </div>
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    {% if item.plate_number %}
+                      <span class="plate-tag"><span>{{ item.plate_number }}</span></span>
+                    {% else %}
+                      <span class="badge-pill badge-neutral"><i class="bi bi-person-walking"></i> Yaya</span>
+                    {% endif %}
+                    <span class="small text-muted">{{ item.visit_reason }}</span>
+                  </div>
+                  <div class="small text-muted">
+                    <i class="bi bi-clock me-1"></i>Giriş: <strong class="text-dark">{{ item.entry_time|dt_tr }}</strong>
+                  </div>
+                </div>
+
+                <form method="post" action="{{ url_for('security.mark_exit', log_id=item.id) }}" class="m-0 flex-shrink-0">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-soft-red btn-touch w-100 px-4">
+                    <i class="bi bi-box-arrow-right"></i> Çıkış Yap
+                  </button>
+                </form>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="text-center text-muted py-4">
+          <i class="bi bi-shield-check fs-1 d-block mb-2 text-success"></i>
+          Şu an site içerisinde aktif misafir veya araç bulunmuyor.
+        </div>
+      {% endif %}
+    </div>
+
+    {# ---------- BUGÜN ÇIKIŞ YAPANLAR ---------- #}
+    <div class="surface-card p-3 p-md-4">
+      <h2 class="h6 fw-bold mb-3"><i class="bi bi-clock-history text-secondary me-2"></i>Bugün Çıkış Yapanlar</h2>
+      {% if recent_exits %}
+        <div class="table-responsive">
+          <table class="table table-clean align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Ziyaretçi / Plaka</th>
+                <th>Daire</th>
+                <th>Giriş</th>
+                <th>Çıkış</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ex in recent_exits %}
+                <tr>
+                  <td>
+                    <div class="fw-semibold">{{ ex.visitor_name }}</div>
+                    {% if ex.plate_number %}<small class="text-muted">{{ ex.plate_number }}</small>{% endif %}
+                  </td>
+                  <td class="text-nowrap">{{ ex.block_name }} D:{{ ex.door_no }}</td>
+                  <td class="small text-nowrap">{{ ex.entry_time|dt_tr }}</td>
+                  <td class="small text-nowrap">{{ ex.exit_time|dt_tr }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Bugün kaydedilmiş çıkış işlemi bulunmuyor.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

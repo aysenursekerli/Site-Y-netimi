@@ -1,0 +1,87 @@
+-- Site Yönetim Sistemi - PostgreSQL Uyumlu Referans Şema (DDL)
+-- Uygulama SQLite ile anında çalışır ve DATABASE_URL=postgresql://... verildiğinde
+-- birebir aynı şema ile PostgreSQL üzerinde çalışır.
+
+CREATE TABLE IF NOT EXISTS apartments (
+    id SERIAL PRIMARY KEY,
+    block_name VARCHAR(50) NOT NULL,
+    floor INTEGER NOT NULL,
+    door_no VARCHAR(20) NOT NULL,
+    is_occupied BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_apartment_block_door UNIQUE (block_name, door_no)
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    first_name VARCHAR(80) NOT NULL,
+    last_name VARCHAR(80) NOT NULL,
+    username VARCHAR(80) NOT NULL UNIQUE,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    phone VARCHAR(30) NOT NULL DEFAULT '',
+    role VARCHAR(20) NOT NULL CHECK (role IN ('Admin', 'Sakin', 'Guvenlik', 'Gorevli')),
+    apartment_id INTEGER REFERENCES apartments(id) ON DELETE SET NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS dues (
+    id SERIAL PRIMARY KEY,
+    apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
+    period VARCHAR(20) NOT NULL,
+    amount NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
+    due_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'Bekliyor' CHECK (status IN ('Ödendi', 'Bekliyor', 'Gecikmede')),
+    paid_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tickets (
+    id SERIAL PRIMARY KEY,
+    resident_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
+    category VARCHAR(40) NOT NULL CHECK (category IN ('Elektrik', 'Su/Tesisat', 'Asansör', 'Temizlik', 'Diğer')),
+    title VARCHAR(160) NOT NULL,
+    description TEXT NOT NULL,
+    photo_path VARCHAR(255),
+    status VARCHAR(20) NOT NULL DEFAULT 'Yeni' CHECK (status IN ('Yeni', 'İşlemde', 'Çözüldü')),
+    assigned_staff_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    resolution_note TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    closed_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS announcements (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(180) NOT NULL,
+    content TEXT NOT NULL,
+    priority VARCHAR(20) NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Normal', 'Önemli', 'Acil')),
+    published_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS visitor_logs (
+    id SERIAL PRIMARY KEY,
+    entry_type VARCHAR(20) NOT NULL CHECK (entry_type IN ('Yaya', 'Araç')),
+    visitor_name VARCHAR(120) NOT NULL,
+    plate_number VARCHAR(25),
+    apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
+    visit_reason VARCHAR(30) NOT NULL CHECK (visit_reason IN ('Misafir', 'Kurye', 'Servis')),
+    entry_time TIMESTAMP,
+    exit_time TIMESTAMP,
+    status VARCHAR(20) NOT NULL DEFAULT 'İçeride' CHECK (status IN ('Bekleniyor', 'İçeride', 'Çıkış Yaptı')),
+    is_pre_announced BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_users_apartment ON users(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_dues_apartment_status ON dues(apartment_id, status);
+CREATE INDEX IF NOT EXISTS idx_tickets_status_staff ON tickets(status, assigned_staff_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_apartment ON tickets(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active, published_at);
+CREATE INDEX IF NOT EXISTS idx_visitor_logs_status ON visitor_logs(status, entry_time);
+CREATE INDEX IF NOT EXISTS idx_visitor_logs_apartment ON visitor_logs(apartment_id);

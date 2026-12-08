@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Aidatlarım — Site Sakini{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h4 fw-bold mb-1">Aidatlarım</h1>
+  <p class="text-muted small mb-0">
+    {% if current_user.block_name %}
+      {{ current_user.block_name }} · Daire {{ current_user.door_no }} dairesine ait geçmiş ve güncel dönem aidat kayıtları.
+    {% else %}
+      Dairenize ait aidat kayıtları.
+    {% endif %}
+  </p>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-md-4">
+    <div class="stat-card d-flex align-items-center justify-content-between">
+      <div>
+        <div class="small text-muted fw-semibold">Toplam Kalan Borç</div>
+        <div class="fs-5 fw-bold {% if totals.unpaid_sum > 0 %}text-danger{% else %}text-success{% endif %}">{{ totals.unpaid_sum|tl }}</div>
+      </div>
+      <span class="stat-icon stat-icon-red"><i class="bi bi-wallet2"></i></span>
+    </div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="stat-card d-flex align-items-center justify-content-between">
+      <div>
+        <div class="small text-muted fw-semibold">Gecikmiş Tutar</div>
+        <div class="fs-5 fw-bold text-warning">{{ totals.overdue_sum|tl }}</div>
+      </div>
+      <span class="stat-icon stat-icon-amber"><i class="bi bi-exclamation-circle"></i></span>
+    </div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="stat-card d-flex align-items-center justify-content-between">
+      <div>
+        <div class="small text-muted fw-semibold">Toplam Ödenen</div>
+        <div class="fs-5 fw-bold text-success">{{ totals.paid_sum|tl }}</div>
+      </div>
+      <span class="stat-icon stat-icon-emerald"><i class="bi bi-check-circle"></i></span>
+    </div>
+  </div>
+</div>
+
+{# ---------- MOBİL KART + MASAÜSTÜ TABLO GÖRÜNÜMÜ ---------- #}
+<div class="d-md-none d-flex flex-column gap-3">
+  {% for d in dues_list %}
+    <div class="surface-card p-3">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <span class="fw-bold">{{ d.period|period_tr }}</span>
+        {% if d.status == 'Ödendi' %}
+          <span class="badge-pill badge-paid"><i class="bi bi-check-circle-fill"></i> Ödendi</span>
+        {% elif d.status == 'Bekliyor' %}
+          <span class="badge-pill badge-pending"><i class="bi bi-clock-fill"></i> Bekliyor</span>
+        {% else %}
+          <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle-fill"></i> Gecikmede</span>
+        {% endif %}
+      </div>
+      <div class="fs-5 fw-bold mb-2">{{ d.amount|tl }}</div>
+      <div class="small text-muted d-flex justify-content-between">
+        <span>Son Ödeme: {{ d.due_date|date_tr }}</span>
+        {% if d.paid_at %}
+          <span class="text-success">Ödendi: {{ d.paid_at|date_tr }}</span>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <div class="surface-card p-4 text-center text-muted">Dairenize ait aidat kaydı bulunmuyor.</div>
+  {% endfor %}
+</div>
+
+<div class="surface-card p-3 p-md-4 d-none d-md-block">
+  <div class="table-responsive">
+    <table class="table table-clean align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Dönem</th>
+          <th>Tutar</th>
+          <th>Son Ödeme Tarihi</th>
+          <th>Ödeme Tarihi</th>
+          <th>Durum</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in dues_list %}
+          <tr>
+            <td class="fw-bold">{{ d.period|period_tr }}</td>
+            <td class="fw-bold">{{ d.amount|tl }}</td>
+            <td>{{ d.due_date|date_tr }}</td>
+            <td>{{ d.paid_at|dt_tr }}</td>
+            <td>
+              {% if d.status == 'Ödendi' %}
+                <span class="badge-pill badge-paid"><i class="bi bi-check-circle-fill"></i> Ödendi</span>
+              {% elif d.status == 'Bekliyor' %}
+                <span class="badge-pill badge-pending"><i class="bi bi-clock-fill"></i> Bekliyor</span>
+              {% else %}
+                <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle-fill"></i> Gecikmede</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="5" class="text-center text-muted py-4">Dairenize ait aidat kaydı bulunmuyor.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

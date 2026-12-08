@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Güvenlik ve Giriş-Çıkış Denetimi — Yönetici{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
+  <div>
+    <h1 class="h4 fw-bold mb-1">Güvenlik ve Giriş-Çıkış Denetimi</h1>
+    <p class="text-muted small mb-0">Güvenlik personelinin oluşturduğu tüm yaya ve araç kayıtlarının salt okunur denetim günlüğü.</p>
+  </div>
+  <span class="badge-pill badge-neutral align-self-start align-self-md-center">
+    <i class="bi bi-eye"></i> Salt Okunur Log Ekranı
+  </span>
+</div>
+
+{# ---------- ARAMA & FİLTRE ---------- #}
+<div class="surface-card p-3 mb-4">
+  <form method="get" action="{{ url_for('admin.security_logs') }}" class="row g-2 align-items-end">
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold mb-1">Ad-Soyad veya Plaka</label>
+      <input type="text" name="arama" class="form-control" value="{{ search_q }}" placeholder="Örn: 34 KRC veya Emre">
+    </div>
+    <div class="col-12 col-md-2">
+      <label class="form-label small fw-semibold mb-1">Tarih</label>
+      <input type="date" name="tarih" class="form-control" value="{{ date_filter }}">
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold mb-1">Gidilen Daire</label>
+      <select name="daire_id" class="form-select">
+        <option value="">Tüm Daireler</option>
+        {% for apt in apartments %}
+          <option value="{{ apt.id }}" {% if apt_filter == apt.id|string %}selected{% endif %}>{{ apt.block_name }} Daire {{ apt.door_no }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-2">
+      <label class="form-label small fw-semibold mb-1">Durum</label>
+      <select name="durum" class="form-select">
+        <option value="">Tümü</option>
+        <option value="İçeride" {% if status_filter == 'İçeride' %}selected{% endif %}>İçeride</option>
+        <option value="Çıkış Yaptı" {% if status_filter == 'Çıkış Yaptı' %}selected{% endif %}>Çıkış Yaptı</option>
+        <option value="Bekleniyor" {% if status_filter == 'Bekleniyor' %}selected{% endif %}>Bekleniyor</option>
+      </select>
+    </div>
+    <div class="col-12 col-md-2 d-flex gap-2">
+      <button type="submit" class="btn btn-navy flex-grow-1"><i class="bi bi-search"></i> Ara</button>
+      <a href="{{ url_for('admin.security_logs') }}" class="btn btn-outline-secondary" title="Sıfırla"><i class="bi bi-x-lg"></i></a>
+    </div>
+  </form>
+</div>
+
+{# ---------- DENETİM TABLOSU ---------- #}
+<div class="surface-card p-3 p-md-4">
+  <div class="table-responsive">
+    <table class="table table-clean align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Tip / Plaka</th>
+          <th>Ziyaretçi</th>
+          <th>Daire</th>
+          <th>Neden</th>
+          <th>Giriş Saati</th>
+          <th>Çıkış Saati</th>
+          <th>Durum</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+          <tr>
+            <td class="text-nowrap">
+              {% if log.entry_type == 'Araç' and log.plate_number %}
+                <div class="plate-tag"><span>{{ log.plate_number }}</span></div>
+              {% else %}
+                <span class="badge-pill badge-neutral"><i class="bi bi-person-walking"></i> Yaya</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="fw-semibold">{{ log.visitor_name }}</div>
+              {% if log.is_pre_announced %}
+                <small class="text-primary"><i class="bi bi-bell-fill"></i> Sakin Ön Bildirimi</small>
+              {% endif %}
+            </td>
+            <td class="fw-semibold text-nowrap">{{ log.block_name }} D:{{ log.door_no }}</td>
+            <td>{{ log.visit_reason }}</td>
+            <td class="text-nowrap small">{{ log.entry_time|dt_tr }}</td>
+            <td class="text-nowrap small">{{ log.exit_time|dt_tr }}</td>
+            <td>
+              {% if log.status == 'İçeride' %}
+                <span class="badge-pill badge-inside"><i class="bi bi-record-circle-fill"></i> İçeride</span>
+              {% elif log.status == 'Bekleniyor' %}
+                <span class="badge-pill badge-expected"><i class="bi bi-clock-fill"></i> Bekleniyor</span>
+              {% else %}
+                <span class="badge-pill badge-neutral">Çıkış Yaptı</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7" class="text-center text-muted py-4">Arama kriterlerine uygun güvenlik kaydı bulunamadı.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

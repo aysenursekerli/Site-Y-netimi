@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Yetkisiz Erişim — Site Yönetim Sistemi{% endblock %}
+
+{% block content %}
+<div class="surface-card p-4 p-md-5 text-center mx-auto my-4" style="max-width:520px;">
+  <div class="stat-icon stat-icon-red mx-auto mb-3" style="width:64px;height:64px;font-size:2rem;">
+    <i class="bi bi-shield-exclamation"></i>
+  </div>
+  <h2 class="h4 fw-bold mb-2">Yetkisiz Erişim (403)</h2>
+  <p class="text-muted mb-4">
+    {{ custom_message or "Bu sayfayı görüntüleme veya bu işlemi gerçekleştirme yetkiniz bulunmamaktadır." }}
+  </p>
+  <a href="{{ role_home_url(current_user.role) if current_user else url_for('auth.login') }}" class="btn btn-navy btn-touch w-100">
+    <i class="bi bi-arrow-left"></i> Kendi Panelime Dön
+  </a>
+</div>
+{% endblock %}
+
+{% block unauthenticated_content %}
+<div class="login-shell">
+  <div class="surface-card p-4 p-md-5 text-center" style="max-width:460px;">
+    <div class="stat-icon stat-icon-red mx-auto mb-3" style="width:64px;height:64px;font-size:2rem;">
+      <i class="bi bi-shield-exclamation"></i>
+    </div>
+    <h2 class="h4 fw-bold mb-2">Yetkisiz İşlem (403)</h2>
+    <p class="text-muted mb-4">Oturum güvenliği doğrulaması başarısız oldu veya bu alana erişim yetkiniz yok.</p>
+    <a href="{{ url_for('auth.login') }}" class="btn btn-navy btn-touch w-100">Giriş Ekranına Dön</a>
+  </div>
+</div>
+{% endblock %}

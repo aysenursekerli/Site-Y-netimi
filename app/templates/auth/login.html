@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Giriş Yap — Site Yönetim Sistemi{% endblock %}
+
+{% block unauthenticated_content %}
+<div class="login-shell">
+  <div class="login-card">
+    <div class="p-4 text-white text-center" style="background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);">
+      <div class="brand-badge mx-auto mb-3" style="width:54px;height:54px;font-size:1.6rem;">
+        <i class="bi bi-buildings"></i>
+      </div>
+      <h1 class="h4 fw-bold mb-1">Site Yönetim Sistemi</h1>
+      <p class="text-white-50 small mb-0">Yönetici, Sakin, Güvenlik ve Görevli Ortak Giriş Portalı</p>
+    </div>
+
+    <div class="p-4">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }} rounded-3 py-2 small mb-3" role="alert">
+              {{ message }}
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <form method="post" action="{{ url_for('auth.login') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="mb-3">
+          <label for="loginIdentifier" class="form-label fw-semibold small text-secondary">Kullanıcı Adı veya E-posta</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0 rounded-start-3"><i class="bi bi-person text-secondary"></i></span>
+            <input type="text" class="form-control border-start-0" id="loginIdentifier" name="identifier"
+                   value="{{ identifier or '' }}" placeholder="Örn: admin veya sakin1" required autofocus>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label for="loginPassword" class="form-label fw-semibold small text-secondary">Şifre</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0 rounded-start-3"><i class="bi bi-lock text-secondary"></i></span>
+            <input type="password" class="form-control border-start-0" id="loginPassword" name="password"
+                   placeholder="••••••••" required>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-emerald btn-touch w-100 shadow-sm">
+          <i class="bi bi-box-arrow-in-right"></i> Giriş Yap
+        </button>
+      </form>
+
+      <hr class="my-4">
+
+      <div>
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="small fw-bold text-secondary">Hızlı Test Hesapları</span>
+          <span class="badge badge-pill badge-neutral">Tek Tıkla Doldur</span>
+        </div>
+        <div class="row g-2">
+          <div class="col-6">
+            <button type="button" class="demo-chip" data-demo-fill data-username="admin" data-password="Admin123!">
+              <div class="fw-bold small text-dark"><i class="bi bi-shield-fill text-primary me-1"></i>Yönetici</div>
+              <div class="text-muted" style="font-size:0.74rem;">admin / Admin123!</div>
+            </button>
+          </div>
+          <div class="col-6">
+            <button type="button" class="demo-chip" data-demo-fill data-username="sakin1" data-password="Sakin123!">
+              <div class="fw-bold small text-dark"><i class="bi bi-house-heart-fill text-success me-1"></i>Site Sakini</div>
+              <div class="text-muted" style="font-size:0.74rem;">sakin1 / Sakin123!</div>
+            </button>
+          </div>
+          <div class="col-6">
+            <button type="button" class="demo-chip" data-demo-fill data-username="guvenlik" data-password="Guvenlik123!">
+              <div class="fw-bold small text-dark"><i class="bi bi-person-badge-fill text-warning me-1"></i>Güvenlik</div>
+              <div class="text-muted" style="font-size:0.74rem;">guvenlik / Guvenlik123!</div>
+            </button>
+          </div>
+          <div class="col-6">
+            <button type="button" class="demo-chip" data-demo-fill data-username="gorevli" data-password="Gorevli123!">
+              <div class="fw-bold small text-dark"><i class="bi bi-tools text-danger me-1"></i>Görevli</div>
+              <div class="text-muted" style="font-size:0.74rem;">gorevli / Gorevli123!</div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

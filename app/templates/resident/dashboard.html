@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Site Sakini Ana Sayfa — Site Yönetim Sistemi{% endblock %}
+
+{% block content %}
+{# ---------- KARŞILAMA VE DAİRE BİLGİSİ ---------- #}
+<div class="hero-banner mb-4">
+  <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+    <div>
+      <div class="text-white-50 small fw-semibold mb-1">
+        <i class="bi bi-house-door-fill me-1"></i>
+        {% if current_user.block_name %}
+          {{ current_user.block_name }} · Kat {{ current_user.floor }} · Daire {{ current_user.door_no }}
+        {% else %}
+          Daire Ataması Bekleniyor
+        {% endif %}
+      </div>
+      <h1 class="h4 fw-bold mb-1">Merhaba, {{ current_user.first_name }} {{ current_user.last_name }}</h1>
+      <p class="text-white-50 small mb-0">Dairenize ait güncel aidat, arıza ve misafir bilgilerini buradan yönetebilirsiniz.</p>
+    </div>
+    <div class="d-grid d-md-flex gap-2">
+      <a href="{{ url_for('resident.my_tickets') }}#yeniAriza" class="btn btn-emerald btn-touch">
+        <i class="bi bi-plus-circle-fill"></i> Yeni Arıza / Şikayet Bildir
+      </a>
+      <a href="{{ url_for('resident.guest_preannounce') }}" class="btn btn-outline-light btn-touch border-opacity-50">
+        <i class="bi bi-car-front-fill"></i> Misafir Ön Bildirimi
+      </a>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  {# ---------- GÜNCEL AİDAT BORÇ DURUMU KARTI ---------- #}
+  <div class="col-12 col-lg-6">
+    <div class="surface-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="small fw-bold text-uppercase text-muted">Güncel Aidat Borç Durumu</span>
+          {% if dues_summary.overdue_count > 0 %}
+            <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle-fill"></i> {{ dues_summary.overdue_count }} Gecikmiş</span>
+          {% elif dues_summary.pending_count > 0 %}
+            <span class="badge-pill badge-pending"><i class="bi bi-clock-fill"></i> {{ dues_summary.pending_count }} Bekliyor</span>
+          {% else %}
+            <span class="badge-pill badge-paid"><i class="bi bi-check-circle-fill"></i> Borç Yok</span>
+          {% endif %}
+        </div>
+
+        <div class="display-6 fw-bold mb-1 {% if dues_summary.overdue_count > 0 %}text-danger{% elif dues_summary.unpaid_total > 0 %}text-dark{% else %}text-success{% endif %}">
+          {{ dues_summary.unpaid_total|tl }}
+        </div>
+
+        {% if dues_summary.nearest_due_date %}
+          <p class="small text-muted mb-3">
+            En yakın son ödeme tarihi: <strong class="text-dark">{{ dues_summary.nearest_due_date|date_tr }}</strong>
+          </p>
+        {% else %}
+          <p class="small text-success mb-3">Tüm aidat ödemeleriniz güncel, teşekkür ederiz.</p>
+        {% endif %}
+      </div>
+
+      <a href="{{ url_for('resident.my_dues') }}" class="btn btn-navy btn-touch w-100">
+        <i class="bi bi-receipt"></i> Aidat Detaylarımı Gör
+      </a>
+    </div>
+  </div>
+
+  {# ---------- EN SON DUYURU ÖZETİ ---------- #}
+  <div class="col-12 col-lg-6">
+    <div class="surface-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="small fw-bold text-uppercase text-muted">Son Yönetim Duyurusu</span>
+          {% if latest_announcement %}
+            {% if latest_announcement.priority == 'Acil' %}
+              <span class="badge-pill badge-urgent"><i class="bi bi-exclamation-triangle-fill"></i> Acil</span>
+            {% elif latest_announcement.priority == 'Önemli' %}
+              <span class="badge-pill badge-important"><i class="bi bi-star-fill"></i> Önemli</span>
+            {% else %}
+              <span class="badge-pill badge-neutral">Normal</span>
+            {% endif %}
+          {% endif %}
+        </div>
+
+        {% if latest_announcement %}
+          <h2 class="h6 fw-bold mb-2">{{ latest_announcement.title }}</h2>
+          <p class="text-secondary small mb-2">{{ latest_announcement.content }}</p>
+          <div class="small text-muted mb-3"><i class="bi bi-calendar3 me-1"></i>{{ latest_announcement.published_at|dt_tr }}</div>
+        {% else %}
+          <p class="text-muted small mb-3">Şu an yayında aktif duyuru bulunmuyor.</p>
+        {% endif %}
+      </div>
+
+      <a href="{{ url_for('resident.announcements') }}" class="btn btn-outline-secondary btn-touch w-100">
+        <i class="bi bi-megaphone"></i> Tüm Duyuruları Oku
+      </a>
+    </div>
+  </div>
+</div>
+
+{# ---------- SON ARIZALARIM & BEKLENEN MİSAFİRLERİM ---------- #}
+<div class="row g-3">
+  <div class="col-12 col-lg-7">
+    <div class="surface-card p-3 p-md-4 h-100">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-wrench-adjustable text-warning me-2"></i>Son Arıza / Taleplerim</h2>
+        <a href="{{ url_for('resident.my_tickets') }}" class="small fw-semibold text-decoration-none">Tümü</a>
+      </div>
+
+      {% if open_tickets %}
+        <div class="d-flex flex-column gap-2">
+          {% for t in open_tickets %}
+            <div class="p-3 rounded-3 border bg-light bg-opacity-50">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                <span class="fw-bold small">{{ t.title }}</span>
+                {% if t.status == 'Yeni' %}
+                  <span class="badge-pill badge-new">Yeni</span>
+                {% elif t.status == 'İşlemde' %}
+                  <span class="badge-pill badge-inprogress">İşlemde</span>
+                {% else %}
+                  <span class="badge-pill badge-resolved">Çözüldü</span>
+                {% endif %}
+              </div>
+              <div class="small text-muted">{{ t.category }} · {{ t.created_at|dt_tr }}</div>
+              {% if t.resolution_note %}
+                <div class="small text-success mt-1"><i class="bi bi-check2-circle me-1"></i>{{ t.resolution_note }}</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Henüz açılmış bir arıza kaydınız bulunmuyor.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-5">
+    <div class="surface-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <h2 class="h6 fw-bold mb-0"><i class="bi bi-car-front text-success me-2"></i>Beklenen Misafirlerim</h2>
+          <a href="{{ url_for('resident.guest_preannounce') }}" class="small fw-semibold text-decoration-none">Ekle</a>
+        </div>
+
+        {% if upcoming_guests %}
+          <div class="d-flex flex-column gap-2 mb-3">
+            {% for g in upcoming_guests %}
+              <div class="p-2 px-3 rounded-3 border d-flex align-items-center justify-content-between gap-2">
+                <div>
+                  <div class="fw-semibold small">{{ g.visitor_name }}</div>
+                  <div class="text-muted" style="font-size:0.75rem;">{{ g.visit_reason }} · {{ g.entry_type }}</div>
+                </div>
+                {% if g.plate_number %}
+                  <div class="plate-tag"><span>{{ g.plate_number }}</span></div>
+                {% else %}
+                  <span class="badge-pill badge-expected">Bekleniyor</span>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-muted small mb-3">Gelecek misafir veya kuryenizi önceden bildirerek kapıdan hızlı geçiş sağlayabilirsiniz.</p>
+        {% endif %}
+      </div>
+
+      <a href="{{ url_for('resident.guest_preannounce') }}" class="btn btn-outline-success btn-touch w-100">
+        <i class="bi bi-person-plus"></i> Misafir / Araç Ön Bildirimi Yap
+      </a>
+    </div>
+  </div>
+</div>
+{% endblock %}

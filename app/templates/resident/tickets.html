@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Arıza ve Taleplerim — Site Sakini{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h4 fw-bold mb-1">Arıza ve Talep Bildirimi</h1>
+  <p class="text-muted small mb-0">Dairenizdeki veya ortak alanlardaki arızaları bildirin ve çözüm sürecini canlı takip edin.</p>
+</div>
+
+{# ---------- YENİ ARIZA FORMU ---------- #}
+<div class="surface-card p-3 p-md-4 mb-4" id="yeniAriza">
+  <h2 class="h6 fw-bold mb-3"><i class="bi bi-plus-circle-fill text-success me-2"></i>Yeni Arıza / Şikayet Oluştur</h2>
+  <form method="post" action="{{ url_for('resident.create_ticket') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="row g-3">
+      <div class="col-12 col-md-4">
+        <label class="form-label small fw-semibold">Kategori</label>
+        <select name="category" class="form-select" required>
+          {% for cat in ticket_categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-8">
+        <label class="form-label small fw-semibold">Başlık</label>
+        <input type="text" name="title" class="form-control" placeholder="Örn: Banyo musluğu su damlatıyor" required>
+      </div>
+      <div class="col-12">
+        <label class="form-label small fw-semibold">Açıklama</label>
+        <textarea name="description" rows="3" class="form-control" placeholder="Sorunu kısaca ve net şekilde açıklayın..." required></textarea>
+      </div>
+      <div class="col-12">
+        <label class="form-label small fw-semibold">Fotoğraf Ekle (İsteğe Bağlı — JPG/PNG/WEBP, maks. 5 MB)</label>
+        <input type="file" name="photo" class="form-control" accept="image/*">
+      </div>
+      <div class="col-12">
+        <button type="submit" class="btn btn-emerald btn-touch w-100 w-md-auto">
+          <i class="bi bi-send-check"></i> Arıza Kaydı Oluştur
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+{# ---------- ARIZA LİSTEM ---------- #}
+<h2 class="h6 fw-bold mb-3">Oluşturduğum Talepler ({{ tickets_list|length }})</h2>
+<div class="row g-3">
+  {% for t in tickets_list %}
+    <div class="col-12 col-lg-6">
+      <div class="surface-card p-3 p-md-4 h-100">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+          <span class="badge-pill badge-neutral">{{ t.category }}</span>
+          {% if t.status == 'Yeni' %}
+            <span class="badge-pill badge-new"><i class="bi bi-clock"></i> Yeni</span>
+          {% elif t.status == 'İşlemde' %}
+            <span class="badge-pill badge-inprogress"><i class="bi bi-gear-fill"></i> İşlemde</span>
+          {% else %}
+            <span class="badge-pill badge-resolved"><i class="bi bi-check-circle-fill"></i> Çözüldü</span>
+          {% endif %}
+        </div>
+
+        <h3 class="h6 fw-bold mb-1">#{{ t.id }} — {{ t.title }}</h3>
+        <p class="text-secondary small mb-2">{{ t.description }}</p>
+
+        {% if t.photo_path %}
+          <div class="mb-3">
+            <a href="{{ url_for('auth.ticket_photo', filename=t.photo_path) }}" target="_blank" class="d-inline-flex align-items-center gap-2 text-decoration-none">
+              <img src="{{ url_for('auth.ticket_photo', filename=t.photo_path) }}" alt="Arıza fotoğrafı" class="ticket-thumb">
+              <span class="small fw-semibold text-primary">Fotoğrafı Görüntüle</span>
+            </a>
+          </div>
+        {% endif %}
+
+        <div class="small text-muted mb-2">
+          <i class="bi bi-calendar3 me-1"></i>Bildirim: {{ t.created_at|dt_tr }}
+          {% if t.staff_name %}
+            · <i class="bi bi-person-badge ms-1 me-1"></i>Görevli: {{ t.staff_name }}
+          {% endif %}
+        </div>
+
+        {% if t.resolution_note %}
+          <div class="p-2 px-3 rounded-3 bg-success bg-opacity-10 border border-success border-opacity-25 small mt-2">
+            <div class="fw-bold text-success mb-1"><i class="bi bi-check2-circle me-1"></i>Çözüm Notu ({{ t.closed_at|dt_tr }})</div>
+            <div>{{ t.resolution_note }}</div>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <div class="col-12">
+      <div class="surface-card p-5 text-center text-muted">
+        Henüz oluşturduğunuz bir arıza veya talep kaydı bulunmuyor.
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

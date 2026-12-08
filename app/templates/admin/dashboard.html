@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Yönetici Kontrol Paneli — Site Yönetim Sistemi{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
+  <div>
+    <h1 class="h4 fw-bold mb-1">Yönetici Kontrol Paneli</h1>
+    <p class="text-muted small mb-0">Site genelindeki finans, arıza, duyuru ve güvenlik özetini tek ekrandan izleyin.</p>
+  </div>
+  <div class="d-grid d-md-flex gap-2">
+    <a href="{{ url_for('admin.dues') }}" class="btn btn-emerald">
+      <i class="bi bi-plus-circle"></i> Aidat Tanımla
+    </a>
+    <a href="{{ url_for('admin.announcements') }}" class="btn btn-navy">
+      <i class="bi bi-megaphone"></i> Yeni Duyuru
+    </a>
+  </div>
+</div>
+
+{# ---------- 4 ÖZET İSTATİSTİK KARTI ---------- #}
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex align-items-start justify-content-between mb-2">
+        <div>
+          <div class="text-muted small fw-semibold">Tahsil Edilen / Ödenmeyen Aidat</div>
+          <div class="fs-5 fw-bold text-success mt-1">{{ dues_summary.collected_total|tl }}</div>
+          <div class="small fw-semibold text-danger">Ödenmeyen: {{ dues_summary.unpaid_total|tl }}</div>
+        </div>
+        <span class="stat-icon stat-icon-emerald"><i class="bi bi-wallet2"></i></span>
+      </div>
+      <div class="progress mt-2" style="height: 6px;">
+        <div class="progress-bar" role="progressbar" style="width: {{ collection_rate }}%; background-color: #10B981;" aria-valuenow="{{ collection_rate }}" aria-valuemin="0" aria-valuemax="100"></div>
+      </div>
+      <div class="d-flex justify-content-between mt-1">
+        <small class="text-muted">Tahsilat Oranı: %{{ collection_rate }}</small>
+        {% if dues_summary.overdue_count > 0 %}
+          <small class="text-danger fw-semibold">{{ dues_summary.overdue_count }} gecikmiş</small>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex align-items-start justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Açık Arıza Sayısı</div>
+          <div class="display-6 fw-bold mt-1 mb-1">{{ ticket_summary.open_count }}</div>
+          <div class="d-flex flex-wrap gap-2 small">
+            <span class="badge-pill badge-pending">{{ ticket_summary.new_count }} Yeni</span>
+            <span class="badge-pill badge-inprogress">{{ ticket_summary.in_progress_count }} İşlemde</span>
+          </div>
+        </div>
+        <span class="stat-icon stat-icon-amber"><i class="bi bi-tools"></i></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex align-items-start justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Aktif Duyuru Sayısı</div>
+          <div class="display-6 fw-bold mt-1 mb-1">{{ active_announcements_count }}</div>
+          <a href="{{ url_for('admin.announcements') }}" class="small text-decoration-none fw-semibold text-secondary">
+            Duyuruları Yönet <i class="bi bi-arrow-right-short"></i>
+          </a>
+        </div>
+        <span class="stat-icon stat-icon-navy"><i class="bi bi-megaphone"></i></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <div class="d-flex align-items-start justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Anlık İçerideki Misafir / Araç</div>
+          <div class="display-6 fw-bold mt-1 mb-1">{{ inside_visitors.total_inside }}</div>
+          <div class="d-flex flex-wrap gap-2 small">
+            <span class="badge-pill badge-inside"><i class="bi bi-car-front"></i> {{ inside_visitors.vehicles_inside }} Araç</span>
+            <span class="badge-pill badge-neutral"><i class="bi bi-person-walking"></i> {{ inside_visitors.pedestrians_inside }} Yaya</span>
+          </div>
+        </div>
+        <span class="stat-icon stat-icon-emerald"><i class="bi bi-shield-check"></i></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ---------- SON ARIZALAR & ANLIK İÇERİDEKİLER ---------- #}
+<div class="row g-4">
+  <div class="col-12 col-lg-7">
+    <div class="surface-card p-3 p-md-4 h-100">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-wrench-adjustable text-warning me-2"></i>Son Arıza ve Talepler</h2>
+        <a href="{{ url_for('admin.tickets') }}" class="btn btn-sm btn-outline-secondary">Tümünü Gör</a>
+      </div>
+
+      {% if recent_tickets %}
+        <div class="table-responsive">
+          <table class="table table-clean align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Daire</th>
+                <th>Konu / Kategori</th>
+                <th>Görevli</th>
+                <th>Durum</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in recent_tickets %}
+                <tr>
+                  <td class="fw-semibold text-nowrap">{{ t.block_name }} D:{{ t.door_no }}</td>
+                  <td>
+                    <div class="fw-semibold">{{ t.title }}</div>
+                    <small class="text-muted">{{ t.category }} · {{ t.created_at|dt_tr }}</small>
+                  </td>
+                  <td class="small">{{ t.staff_name or "Atanmadı" }}</td>
+                  <td>
+                    {% if t.status == 'Yeni' %}
+                      <span class="badge-pill badge-new">Yeni</span>
+                    {% elif t.status == 'İşlemde' %}
+                      <span class="badge-pill badge-inprogress">İşlemde</span>
+                    {% else %}
+                      <span class="badge-pill badge-resolved">Çözüldü</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Henüz kayıtlı arıza bildirimi bulunmuyor.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-5">
+    <div class="surface-card p-3 p-md-4 h-100">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-car-front-fill text-success me-2"></i>Şu An İçeridekiler</h2>
+        <a href="{{ url_for('admin.security_logs') }}" class="btn btn-sm btn-outline-secondary">Denetim Logu</a>
+      </div>
+
+      {% if recent_visitors %}
+        <div class="d-flex flex-column gap-2">
+          {% for v in recent_visitors %}
+            <div class="p-3 rounded-3 border bg-light bg-opacity-50 d-flex align-items-center justify-content-between gap-2">
+              <div>
+                <div class="fw-semibold">{{ v.visitor_name }}</div>
+                <div class="small text-muted">
+                  {{ v.block_name }} D:{{ v.door_no }} · {{ v.visit_reason }} · {{ v.entry_time|dt_tr }}
+                </div>
+              </div>
+              <div class="text-end">
+                {% if v.plate_number %}
+                  <div class="plate-tag"><span>{{ v.plate_number }}</span></div>
+                {% else %}
+                  <span class="badge-pill badge-neutral"><i class="bi bi-person-walking"></i> Yaya</span>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Şu an site içerisinde kayıtlı misafir veya araç bulunmuyor.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}Kullanıcı ve Daire Yönetimi — Yönetici{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h4 fw-bold mb-1">Kullanıcı ve Daire Yönetimi</h1>
+  <p class="text-muted small mb-0">Yeni daire tanımlayın, site sakini ve personel hesapları oluşturarak rol/daire eşleştirin.</p>
+</div>
+
+<div class="row g-4 mb-4">
+  {# ---------- YENİ DAİRE EKLE ---------- #}
+  <div class="col-12 col-lg-5">
+    <div class="surface-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-bold mb-3"><i class="bi bi-building-add text-primary me-2"></i>Yeni Daire Ekle</h2>
+      <form method="post" action="{{ url_for('admin.add_apartment') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Blok Adı</label>
+            <input type="text" name="block_name" class="form-control" placeholder="Örn: A Blok, B Blok, C Blok" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Kat</label>
+            <input type="number" name="floor" class="form-control" placeholder="1" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Daire No</label>
+            <input type="text" name="door_no" class="form-control" placeholder="6" required>
+          </div>
+          <div class="col-12">
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" name="is_occupied" value="1" id="aptOccupiedCheck">
+              <label class="form-check-label small fw-semibold" for="aptOccupiedCheck">Daire şu an dolu</label>
+            </div>
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-navy btn-touch w-100">
+              <i class="bi bi-plus-circle"></i> Daire Ekle
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# ---------- YENİ KULLANICI EKLE ---------- #}
+  <div class="col-12 col-lg-7">
+    <div class="surface-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-bold mb-3"><i class="bi bi-person-plus-fill text-success me-2"></i>Yeni Kullanıcı / Personel Oluştur</h2>
+      <form method="post" action="{{ url_for('admin.add_user') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="row g-3">
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">Ad</label>
+            <input type="text" name="first_name" class="form-control" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">Soyad</label>
+            <input type="text" name="last_name" class="form-control" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">Kullanıcı Adı</label>
+            <input type="text" name="username" class="form-control" placeholder="Örn: sakin4" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">E-posta</label>
+            <input type="email" name="email" class="form-control" placeholder="ornek@siteyonetim.com" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">Telefon</label>
+            <input type="text" name="phone" class="form-control" placeholder="0532 000 00 00">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">Şifre (En az 6 karakter)</label>
+            <input type="password" name="password" class="form-control" minlength="6" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-semibold">Rol</label>
+            <select name="role" id="userRoleSelect" class="form-select" required>
+              <option value="Sakin">Site Sakini</option>
+              <option value="Guvenlik">Güvenlik</option>
+              <option value="Gorevli">Apartman Görevlisi</option>
+              <option value="Admin">Yönetici</option>
+            </select>
+          </div>
+          <div class="col-12 col-sm-6" id="userAptWrapper">
+            <label class="form-label small fw-semibold">Bağlı Daire</label>
+            <select name="apartment_id" class="form-select">
+              <option value="">Daire seçiniz...</option>
+              {% for apt in apartments %}
+                <option value="{{ apt.id }}">{{ apt.block_name }} · Kat {{ apt.floor }} · Daire {{ apt.door_no }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-emerald btn-touch w-100">
+              <i class="bi bi-check2-circle"></i> Hesabı Oluştur
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{# ---------- DAİRE LİSTESİ ---------- #}
+<div class="surface-card p-3 p-md-4 mb-4">
+  <h2 class="h6 fw-bold mb-3"><i class="bi bi-buildings me-2 text-secondary"></i>Kayıtlı Daireler ({{ apartments|length }})</h2>
+  <div class="table-responsive">
+    <table class="table table-clean align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Blok</th>
+          <th>Kat</th>
+          <th>Daire No</th>
+          <th>Kayıtlı Sakin</th>
+          <th>Durum</th>
+          <th class="text-end">İşlem</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for apt in apartments %}
+          <tr>
+            <td class="fw-bold">{{ apt.block_name }}</td>
+            <td>{{ apt.floor }}. Kat</td>
+            <td class="fw-semibold">Daire {{ apt.door_no }}</td>
+            <td>{{ apt.resident_count }} kişi</td>
+            <td>
+              {% if apt.is_occupied %}
+                <span class="badge-pill badge-active">Dolu</span>
+              {% else %}
+                <span class="badge-pill badge-neutral">Boş</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <form method="post" action="{{ url_for('admin.toggle_apartment_occupied', apt_id=apt.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">
+                  {{ "Boş Yap" if apt.is_occupied else "Dolu Yap" }}
+                </button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# ---------- KULLANICI LİSTESİ ---------- #}
+<div class="surface-card p-3 p-md-4">
+  <h2 class="h6 fw-bold mb-3"><i class="bi bi-people-fill me-2 text-secondary"></i>Sistem Kullanıcıları ({{ users|length }})</h2>
+  <div class="table-responsive">
+    <table class="table table-clean align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Ad Soyad</th>
+          <th>Kullanıcı Adı / E-posta</th>
+          <th>Telefon</th>
+          <th>Rol</th>
+          <th>Bağlı Daire</th>
+          <th>Durum</th>
+          <th class="text-end">İşlem</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td class="fw-bold text-nowrap">{{ u.first_name }} {{ u.last_name }}</td>
+            <td>
+              <div class="fw-semibold small">{{ u.username }}</div>
+              <small class="text-muted">{{ u.email }}</small>
+            </td>
+            <td class="small text-nowrap">{{ u.phone or "—" }}</td>
+            <td>
+              <span class="badge-pill {% if u.role == 'Admin' %}badge-inprogress{% elif u.role == 'Sakin' %}badge-active{% elif u.role == 'Guvenlik' %}badge-pending{% else %}badge-neutral{% endif %}">
+                {{ role_labels.get(u.role, u.role) }}
+              </span>
+            </td>
+            <td class="text-nowrap">
+              {% if u.block_name %}
+                {{ u.block_name }} D:{{ u.door_no }}
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if u.is_active %}
+                <span class="badge-pill badge-active">Aktif</span>
+              {% else %}
+                <span class="badge-pill badge-inactive">Pasif</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if u.id != current_user.id %}
+                <form method="post" action="{{ url_for('admin.toggle_user_active', user_id=u.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm {% if u.is_active %}btn-outline-danger{% else %}btn-emerald{% endif %}">
+                    {{ "Pasife Al" if u.is_active else "Aktifleştir" }}
+                  </button>
+                </form>
+              {% else %}
+                <span class="small text-muted">Siz</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

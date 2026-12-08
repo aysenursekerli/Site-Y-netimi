@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Arıza ve Şikayet Yönetimi — Yönetici{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h4 fw-bold mb-1">Arıza ve Şikayet Yönetimi</h1>
+  <p class="text-muted small mb-0">Dairelerden gelen arıza bildirimlerini inceleyin ve ilgili apartman görevlisine atayın.</p>
+</div>
+
+{# ---------- FİLTRE ---------- #}
+<div class="surface-card p-3 mb-4">
+  <form method="get" action="{{ url_for('admin.tickets') }}" class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label small fw-semibold mb-1">Durum</label>
+      <select name="durum" class="form-select">
+        <option value="">Tüm Durumlar</option>
+        {% for st in ticket_statuses %}
+          <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label small fw-semibold mb-1">Kategori</label>
+      <select name="kategori" class="form-select">
+        <option value="">Tüm Kategoriler</option>
+        {% for cat in ticket_categories %}
+          <option value="{{ cat }}" {% if category_filter == cat %}selected{% endif %}>{{ cat }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4 d-flex gap-2">
+      <button type="submit" class="btn btn-navy flex-grow-1"><i class="bi bi-funnel"></i> Filtrele</button>
+      <a href="{{ url_for('admin.tickets') }}" class="btn btn-outline-secondary">Sıfırla</a>
+    </div>
+  </form>
+</div>
+
+{# ---------- ARIZA KARTLARI ---------- #}
+<div class="row g-3">
+  {% for t in tickets_list %}
+    <div class="col-12 col-lg-6">
+      <div class="surface-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+        <div>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge bg-dark rounded-pill">{{ t.block_name }} · D:{{ t.door_no }}</span>
+              <span class="badge-pill badge-neutral">{{ t.category }}</span>
+            </div>
+            {% if t.status == 'Yeni' %}
+              <span class="badge-pill badge-new"><i class="bi bi-sparkles"></i> Yeni</span>
+            {% elif t.status == 'İşlemde' %}
+              <span class="badge-pill badge-inprogress"><i class="bi bi-gear-fill"></i> İşlemde</span>
+            {% else %}
+              <span class="badge-pill badge-resolved"><i class="bi bi-check-circle-fill"></i> Çözüldü</span>
+            {% endif %}
+          </div>
+
+          <h3 class="h6 fw-bold mb-1">#{{ t.id }} — {{ t.title }}</h3>
+          <p class="text-secondary small mb-2">{{ t.description }}</p>
+
+          {% if t.photo_path %}
+            <div class="mb-3">
+              <a href="{{ url_for('auth.ticket_photo', filename=t.photo_path) }}" target="_blank" class="d-inline-flex align-items-center gap-2 text-decoration-none">
+                <img src="{{ url_for('auth.ticket_photo', filename=t.photo_path) }}" alt="Arıza fotoğrafı" class="ticket-thumb">
+                <span class="small fw-semibold text-primary"><i class="bi bi-zoom-in"></i> Fotoğrafı Büyüt</span>
+              </a>
+            </div>
+          {% endif %}
+
+          <div class="small text-muted mb-3">
+            <i class="bi bi-person me-1"></i>{{ t.resident_name }} ({{ t.resident_phone or "Tel yok" }}) ·
+            <i class="bi bi-clock ms-1 me-1"></i>{{ t.created_at|dt_tr }}
+          </div>
+
+          {% if t.resolution_note %}
+            <div class="p-2 px-3 rounded-3 bg-success bg-opacity-10 border border-success border-opacity-25 small mb-3">
+              <div class="fw-bold text-success mb-1"><i class="bi bi-check2-circle me-1"></i>Görevli Çözüm Notu ({{ t.closed_at|dt_tr }})</div>
+              <div>{{ t.resolution_note }}</div>
+            </div>
+          {% endif %}
+        </div>
+
+        <form method="post" action="{{ url_for('admin.assign_ticket', ticket_id=t.id) }}" class="pt-3 border-top">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="form-label small fw-semibold text-muted mb-1">Apartman Görevlisi Ataması</label>
+          <div class="d-flex flex-column flex-sm-row gap-2">
+            <select name="staff_id" class="form-select">
+              <option value="">Ortak Havuz (Atanmadı)</option>
+              {% for s in staff_list %}
+                <option value="{{ s.id }}" {% if t.assigned_staff_id == s.id %}selected{% endif %}>
+                  {{ s.first_name }} {{ s.last_name }}
+                </option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-navy text-nowrap">
+              <i class="bi bi-person-check"></i> Görevli Ata
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% else %}
+    <div class="col-12">
+      <div class="surface-card p-5 text-center text-muted">
+        <i class="bi bi-check2-all fs-1 d-block mb-2 text-success"></i>
+        Seçilen kriterlere uygun arıza bildirimi bulunmuyor.
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

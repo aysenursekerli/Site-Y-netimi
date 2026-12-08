@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Misafir ve Araç Ön Bildirimi — Site Sakini{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h4 fw-bold mb-1">Misafir / Araç Ön Bildirimi</h1>
+  <p class="text-muted small mb-0">Gelecek misafirinizi veya aracının plakasını önceden bildirin; güvenlik ekranına "Beklenen Misafir" olarak anında düşsün.</p>
+</div>
+
+<div class="row g-4">
+  <div class="col-12 col-lg-5">
+    <div class="surface-card p-3 p-md-4">
+      <h2 class="h6 fw-bold mb-3"><i class="bi bi-bell-fill text-success me-2"></i>Ön Bildirim Oluştur</h2>
+      <form method="post" action="{{ url_for('resident.guest_preannounce') }}" data-entry-toggle-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Giriş Tipi</label>
+          <div class="row g-2">
+            <div class="col-6">
+              <input type="radio" class="btn-check" name="entry_type" id="resTypePed" value="Yaya" checked>
+              <label class="entry-toggle-btn w-100" for="resTypePed">
+                <i class="bi bi-person-walking d-block fs-4 mb-1"></i>Yaya
+              </label>
+            </div>
+            <div class="col-6">
+              <input type="radio" class="btn-check" name="entry_type" id="resTypeVeh" value="Araç">
+              <label class="entry-toggle-btn w-100" for="resTypeVeh">
+                <i class="bi bi-car-front-fill d-block fs-4 mb-1"></i>Araç
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Ziyaretçi Adı Soyadı</label>
+          <input type="text" name="visitor_name" class="form-control" placeholder="Örn: Selin Aksoy" required>
+        </div>
+
+        <div class="mb-3 d-none" data-plate-group>
+          <label class="form-label small fw-semibold">Araç Plakası</label>
+          <input type="text" name="plate_number" class="form-control text-uppercase" placeholder="Örn: 34 ABC 123">
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label small fw-semibold">Ziyaret Nedeni</label>
+          <select name="visit_reason" class="form-select">
+            {% for r in visit_reasons %}
+              <option value="{{ r }}">{{ r }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <button type="submit" class="btn btn-emerald btn-touch w-100">
+          <i class="bi bi-send-check"></i> Güvenliğe Ön Bildirim Gönder
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-7">
+    <div class="surface-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-bold mb-3"><i class="bi bi-list-check text-secondary me-2"></i>Ön Bildirim Geçmişim</h2>
+      {% if my_guests %}
+        <div class="d-flex flex-column gap-2">
+          {% for g in my_guests %}
+            <div class="p-3 rounded-3 border bg-light bg-opacity-50 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
+              <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                  <span class="fw-bold">{{ g.visitor_name }}</span>
+                  {% if g.plate_number %}
+                    <span class="plate-tag"><span>{{ g.plate_number }}</span></span>
+                  {% endif %}
+                </div>
+                <div class="small text-muted">
+                  {{ g.entry_type }} · {{ g.visit_reason }}
+                  {% if g.entry_time %} · Giriş: {{ g.entry_time|dt_tr }}{% endif %}
+                  {% if g.exit_time %} · Çıkış: {{ g.exit_time|dt_tr }}{% endif %}
+                </div>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                {% if g.status == 'Bekleniyor' %}
+                  <span class="badge-pill badge-expected">Bekleniyor</span>
+                  <form method="post" action="{{ url_for('resident.cancel_preannounce', log_id=g.id) }}" class="m-0">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger" title="İptal Et">
+                      <i class="bi bi-x-lg"></i>
+                    </button>
+                  </form>
+                {% elif g.status == 'İçeride' %}
+                  <span class="badge-pill badge-inside">İçeride</span>
+                {% else %}
+                  <span class="badge-pill badge-neutral">Çıkış Yaptı</span>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Henüz oluşturulmuş bir misafir ön bildiriminiz bulunmuyor.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

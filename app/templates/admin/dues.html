@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Aidat ve Finans Takibi — Yönetici{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
+  <div>
+    <h1 class="h4 fw-bold mb-1">Aidat ve Finans Takibi</h1>
+    <p class="text-muted small mb-0">Daire bazlı veya tüm siteye toplu aidat borcu tanımlayın ve ödemeleri onaylayın.</p>
+  </div>
+</div>
+
+{# ---------- ÖZET ŞERİT ---------- #}
+<div class="row g-3 mb-4">
+  <div class="col-12 col-md-4">
+    <div class="stat-card d-flex align-items-center justify-content-between">
+      <div>
+        <div class="small text-muted fw-semibold">Toplam Tahsilat</div>
+        <div class="fs-5 fw-bold text-success">{{ totals.paid_sum|tl }}</div>
+      </div>
+      <span class="stat-icon stat-icon-emerald"><i class="bi bi-check-circle"></i></span>
+    </div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="stat-card d-flex align-items-center justify-content-between">
+      <div>
+        <div class="small text-muted fw-semibold">Bekleyen Aidat</div>
+        <div class="fs-5 fw-bold text-warning">{{ totals.pending_sum|tl }}</div>
+      </div>
+      <span class="stat-icon stat-icon-amber"><i class="bi bi-hourglass-split"></i></span>
+    </div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="stat-card d-flex align-items-center justify-content-between">
+      <div>
+        <div class="small text-muted fw-semibold">Gecikmiş Alacak</div>
+        <div class="fs-5 fw-bold text-danger">{{ totals.overdue_sum|tl }}</div>
+      </div>
+      <span class="stat-icon stat-icon-red"><i class="bi bi-exclamation-octagon"></i></span>
+    </div>
+  </div>
+</div>
+
+{# ---------- YENİ AİDAT BORCU TANIMLA ---------- #}
+<div class="surface-card p-3 p-md-4 mb-4">
+  <h2 class="h6 fw-bold mb-3"><i class="bi bi-plus-circle-fill text-success me-2"></i>Aidat Borcu Tanımla (Tekil veya Toplu)</h2>
+  <form method="post" action="{{ url_for('admin.add_dues') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="row g-3">
+      <div class="col-12 col-md-3">
+        <label class="form-label small fw-semibold">Kapsam</label>
+        <select name="scope" id="duesScopeSelect" class="form-select">
+          <option value="all_occupied">Tüm Dolu Dairelere Toplu</option>
+          <option value="all">Tüm Dairelere Toplu (Dolu + Boş)</option>
+          <option value="single">Tek Daire Seç</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-3" id="singleAptWrapper">
+        <label class="form-label small fw-semibold">Daire</label>
+        <select name="apartment_id" class="form-select">
+          <option value="">Daire seçiniz...</option>
+          {% for apt in apartments %}
+            <option value="{{ apt.id }}">{{ apt.block_name }} - Kat {{ apt.floor }} - Daire {{ apt.door_no }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-2">
+        <label class="form-label small fw-semibold">Dönem (Ay/Yıl)</label>
+        <input type="month" name="period" class="form-control" value="{{ default_period }}" required>
+      </div>
+      <div class="col-12 col-md-2">
+        <label class="form-label small fw-semibold">Tutar (₺)</label>
+        <input type="number" step="0.01" min="1" name="amount" class="form-control" placeholder="2100.00" required>
+      </div>
+      <div class="col-12 col-md-2">
+        <label class="form-label small fw-semibold">Son Ödeme Tarihi</label>
+        <input type="date" name="due_date" class="form-control" value="{{ default_due_date }}" required>
+      </div>
+      <div class="col-12">
+        <button type="submit" class="btn btn-emerald btn-touch w-100 w-md-auto">
+          <i class="bi bi-check2-all"></i> Aidat Borcu Oluştur
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+{# ---------- FİLTRELEME ---------- #}
+<div class="surface-card p-3 mb-3">
+  <form method="get" action="{{ url_for('admin.dues') }}" class="row g-2 align-items-end">
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold mb-1">Ödeme Durumu</label>
+      <select name="durum" class="form-select">
+        <option value="">Tümü</option>
+        {% for st in dues_statuses %}
+          <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold mb-1">Dönem</label>
+      <select name="donem" class="form-select">
+        <option value="">Tüm Dönemler</option>
+        {% for p in periods %}
+          <option value="{{ p.period }}" {% if period_filter == p.period %}selected{% endif %}>{{ p.period|period_tr }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold mb-1">Daire</label>
+      <select name="daire_id" class="form-select">
+        <option value="">Tüm Daireler</option>
+        {% for apt in apartments %}
+          <option value="{{ apt.id }}" {% if apt_filter == apt.id|string %}selected{% endif %}>{{ apt.block_name }} Daire {{ apt.door_no }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3 d-flex gap-2">
+      <button type="submit" class="btn btn-navy flex-grow-1"><i class="bi bi-funnel"></i> Filtrele</button>
+      <a href="{{ url_for('admin.dues') }}" class="btn btn-outline-secondary">Sıfırla</a>
+    </div>
+  </form>
+</div>
+
+{# ---------- AİDAT LİSTESİ ---------- #}
+<div class="surface-card p-3 p-md-4">
+  <div class="table-responsive">
+    <table class="table table-clean align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Daire & Sakin</th>
+          <th>Dönem</th>
+          <th>Tutar</th>
+          <th>Son Ödeme</th>
+          <th>Durum</th>
+          <th class="text-end">İşlem</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in dues_list %}
+          <tr>
+            <td>
+              <div class="fw-bold">{{ d.block_name }} · Daire {{ d.door_no }}</div>
+              <small class="text-muted">{{ d.resident_name or "Sakin atanmamış" }}</small>
+            </td>
+            <td class="fw-semibold text-nowrap">{{ d.period|period_tr }}</td>
+            <td class="fw-bold text-nowrap">{{ d.amount|tl }}</td>
+            <td class="text-nowrap">
+              <div>{{ d.due_date|date_tr }}</div>
+              {% if d.paid_at %}
+                <small class="text-success">Ödeme: {{ d.paid_at|dt_tr }}</small>
+              {% endif %}
+            </td>
+            <td>
+              {% if d.status == 'Ödendi' %}
+                <span class="badge-pill badge-paid"><i class="bi bi-check-circle-fill"></i> Ödendi</span>
+              {% elif d.status == 'Bekliyor' %}
+                <span class="badge-pill badge-pending"><i class="bi bi-clock-fill"></i> Bekliyor</span>
+              {% else %}
+                <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle-fill"></i> Gecikmede</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if d.status != 'Ödendi' %}
+                <form method="post" action="{{ url_for('admin.mark_due_paid', due_id=d.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm btn-emerald text-nowrap">
+                    <i class="bi bi-check2"></i> Ödendi İşaretle
+                  </button>
+                </form>
+              {% else %}
+                <span class="text-muted small"><i class="bi bi-patch-check-fill text-success"></i> Onaylandı</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="text-center text-muted py-4">Filtrelere uygun aidat kaydı bulunamadı.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
