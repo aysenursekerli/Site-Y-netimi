@@ -1,5 +1,6 @@
 Flask>=3.1.0
 Werkzeug>=3.1.0
 Jinja2>=3.1.0
+gunicorn>=23.0.0
 # Opsiyonel: PostgreSQL kullanımı için aşağıdaki satırı etkinleştirin
 # psycopg[binary]>=3.2.0

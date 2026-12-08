@@ -132,7 +132,7 @@ def get_db():
         else:
             sqlite_path = Path(current_app.config["SQLITE_PATH"])
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(str(sqlite_path))
+            conn = sqlite3.connect(str(sqlite_path), timeout=15)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             g.db = conn
