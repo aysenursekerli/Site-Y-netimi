@@ -237,6 +237,123 @@ class SiteYonetimTestCase(unittest.TestCase):
         self.assertIn("başarıyla çözüldü", res_resolve.data.decode("utf-8"))
         self.logout()
 
+    # ------------------------------------------------------------------
+    # Yönetici paneli revizyonları
+    # ------------------------------------------------------------------
+    def _db(self, sql, params=()):
+        from app.db import query_one
+
+        with self.app.app_context():
+            return query_one(sql, params)
+
+    def _admin_csrf(self, url="/admin/"):
+        return extract_csrf(self.client.get(url).data)
+
+    def test_admin_dashboard_three_cards_and_pie_chart(self):
+        self.login("admin", "Admin123!")
+        html = self.client.get("/admin/").data.decode("utf-8")
+        self.assertIn('id="duesPieChart"', html)
+        self.assertIn("chart.umd.min.js", html)
+        self.assertNotIn("Tahsil Edilen / Ödenmeyen Aidat", html)
+        self.assertNotIn("Son Arıza ve Talepler", html)
+        self.assertEqual(html.count('class="col-12 col-md-4"'), 3)
+        # Ziyaretçi adı yönetici ekranında görünmemeli
+        self.assertNotIn("Emre Karaca", html)
+
+    def test_dues_pdf_export(self):
+        self.login("admin", "Admin123!")
+        self.assertIn("/admin/aidatlar/pdf", self.client.get("/admin/aidatlar").data.decode("utf-8"))
+        res = self.client.get("/admin/aidatlar/pdf")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.mimetype, "application/pdf")
+        self.assertTrue(res.data.startswith(b"%PDF"))
+        self.assertIn("attachment", res.headers.get("Content-Disposition", ""))
+        # Türkçe karakterler için TTF font gömülmüş olmalı
+        self.assertTrue(b"DejaVuSans" in res.data or b"Arial" in res.data)
+
+        # Filtreli görünümde PDF linki aktif filtreleri taşımalı ve PDF filtreli üretilmeli
+        filtered_page = self.client.get("/admin/aidatlar?durum=Gecikmede&daire_id=1").data.decode("utf-8")
+        self.assertIn("/admin/aidatlar/pdf?", filtered_page)
+        self.assertIn("daire_id=1", filtered_page)
+        res_filtered = self.client.get("/admin/aidatlar/pdf?durum=Gecikmede&daire_id=1")
+        self.assertEqual(res_filtered.status_code, 200)
+        self.assertEqual(res_filtered.mimetype, "application/pdf")
+        self.assertTrue(res_filtered.data.startswith(b"%PDF"))
+        self.assertLess(len(res_filtered.data), len(res.data))
+
+    def test_ticket_assignment_is_one_time_only(self):
+        self.login("admin", "Admin123!")
+        token = self._admin_csrf("/admin/arizalar")
+        staff2 = self._db("SELECT id FROM users WHERE username = 'gorevli2'")
+        staff1 = self._db("SELECT id FROM users WHERE username = 'gorevli'")
+
+        # Atanmamış arıza (#3) -> ilk atama başarılı
+        res = self.client.post("/admin/arizalar/3/ata", data={"csrf_token": token, "staff_id": staff1.id}, follow_redirects=True)
+        self.assertIn("başarıyla", res.data.decode("utf-8"))
+        self.assertEqual(self._db("SELECT assigned_staff_id FROM tickets WHERE id = 3").assigned_staff_id, staff1.id)
+
+        # Yeniden atama reddedilmeli
+        res = self.client.post("/admin/arizalar/3/ata", data={"csrf_token": token, "staff_id": staff2.id}, follow_redirects=True)
+        self.assertIn("yeniden atama yapılamaz", res.data.decode("utf-8"))
+        self.assertEqual(self._db("SELECT assigned_staff_id FROM tickets WHERE id = 3").assigned_staff_id, staff1.id)
+
+        # Boş seçim ile atama kaldırılamaz
+        self.client.post("/admin/arizalar/3/ata", data={"csrf_token": token, "staff_id": ""})
+        self.assertEqual(self._db("SELECT assigned_staff_id FROM tickets WHERE id = 3").assigned_staff_id, staff1.id)
+
+        # Arayüzde atanmış kayıt için form gösterilmemeli
+        html = self.client.get("/admin/arizalar").data.decode("utf-8")
+        self.assertNotIn('action="/admin/arizalar/3/ata"', html)
+        self.assertIn("Atama kilitli", html)
+
+    def test_announcement_urgent_flag_and_republish_date(self):
+        self.login("admin", "Admin123!")
+        html = self.client.get("/admin/duyurular").data.decode("utf-8")
+        self.assertNotIn("Hemen yayına al", html)
+        self.assertNotIn('name="priority"', html)
+        self.assertIn('name="is_urgent"', html)
+        token = extract_csrf(html.encode("utf-8"))
+
+        self.client.post("/admin/duyurular/ekle", data={"csrf_token": token, "title": "Acil Test", "content": "x", "is_urgent": "1"})
+        self.client.post("/admin/duyurular/ekle", data={"csrf_token": token, "title": "Normal Test", "content": "y"})
+        urgent = self._db("SELECT priority, is_active FROM announcements WHERE title = 'Acil Test'")
+        normal = self._db("SELECT priority, is_active FROM announcements WHERE title = 'Normal Test'")
+        self.assertEqual((urgent.priority, bool(urgent.is_active)), ("Acil", True))
+        self.assertEqual((normal.priority, bool(normal.is_active)), ("Normal", True))
+
+        # Seed'deki pasif duyuru (#4) tekrar yayınlanınca tarihi bugüne güncellenmeli
+        from datetime import date
+
+        old = self._db("SELECT published_at FROM announcements WHERE id = 4")
+        self.assertNotEqual(str(old.published_at)[:10], date.today().isoformat())
+        self.client.post("/admin/duyurular/4/durum", data={"csrf_token": token})
+        updated = self._db("SELECT published_at, is_active FROM announcements WHERE id = 4")
+        self.assertTrue(bool(updated.is_active))
+        self.assertEqual(str(updated.published_at)[:10], date.today().isoformat())
+
+    def test_security_logs_hide_visitor_names(self):
+        self.login("admin", "Admin123!")
+        html = self.client.get("/admin/guvenlik-loglari").data.decode("utf-8")
+        self.assertIn("Ziyaretçi Kategorisi", html)
+        for name in ("Emre Karaca", "Burak Yıldız", "Caner Aydın", "Selin Aksoy"):
+            self.assertNotIn(name, html)
+        self.assertIn("Kargo/Kurye", html)
+        # İsimle arama sonuç vermemeli (yalnızca plaka araması)
+        html_search = self.client.get("/admin/guvenlik-loglari?arama=Emre").data.decode("utf-8")
+        self.assertIn("güvenlik kaydı bulunamadı", html_search)
+        html_plate = self.client.get("/admin/guvenlik-loglari?arama=34 KRC").data.decode("utf-8")
+        self.assertIn("34 KRC 452", html_plate)
+
+    def test_resident_vehicle_plates_read_only_on_admin(self):
+        from app.db import execute
+
+        with self.app.app_context():
+            execute("INSERT INTO resident_vehicles (apartment_id, plate_number) VALUES (1, '34 SKN 001')")
+        self.login("admin", "Admin123!")
+        html = self.client.get("/admin/kullanicilar-daireler").data.decode("utf-8")
+        self.assertIn("34 SKN 001", html)
+        self.assertNotIn('name="plate_number"', html)
+
 
 if __name__ == "__main__":
     unittest.main()

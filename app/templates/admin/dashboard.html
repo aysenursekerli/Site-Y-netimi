@@ -5,7 +5,7 @@
 <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
   <div>
     <h1 class="h4 fw-bold mb-1">Yönetici Kontrol Paneli</h1>
-    <p class="text-muted small mb-0">Site genelindeki finans, arıza, duyuru ve güvenlik özetini tek ekrandan izleyin.</p>
+    <p class="text-muted small mb-0">Site genelindeki arıza, duyuru, güvenlik ve aidat dağılımını tek ekrandan izleyin.</p>
   </div>
   <div class="d-grid d-md-flex gap-2">
     <a href="{{ url_for('admin.dues') }}" class="btn btn-emerald">
@@ -17,31 +17,9 @@
   </div>
 </div>
 
-{# ---------- 4 ÖZET İSTATİSTİK KARTI ---------- #}
+{# ---------- 3 ÖZET İSTATİSTİK KARTI ---------- #}
 <div class="row g-3 mb-4">
-  <div class="col-12 col-sm-6 col-xl-3">
-    <div class="stat-card">
-      <div class="d-flex align-items-start justify-content-between mb-2">
-        <div>
-          <div class="text-muted small fw-semibold">Tahsil Edilen / Ödenmeyen Aidat</div>
-          <div class="fs-5 fw-bold text-success mt-1">{{ dues_summary.collected_total|tl }}</div>
-          <div class="small fw-semibold text-danger">Ödenmeyen: {{ dues_summary.unpaid_total|tl }}</div>
-        </div>
-        <span class="stat-icon stat-icon-emerald"><i class="bi bi-wallet2"></i></span>
-      </div>
-      <div class="progress mt-2" style="height: 6px;">
-        <div class="progress-bar" role="progressbar" style="width: {{ collection_rate }}%; background-color: #10B981;" aria-valuenow="{{ collection_rate }}" aria-valuemin="0" aria-valuemax="100"></div>
-      </div>
-      <div class="d-flex justify-content-between mt-1">
-        <small class="text-muted">Tahsilat Oranı: %{{ collection_rate }}</small>
-        {% if dues_summary.overdue_count > 0 %}
-          <small class="text-danger fw-semibold">{{ dues_summary.overdue_count }} gecikmiş</small>
-        {% endif %}
-      </div>
-    </div>
-  </div>
-
-  <div class="col-12 col-sm-6 col-xl-3">
+  <div class="col-12 col-md-4">
     <div class="stat-card">
       <div class="d-flex align-items-start justify-content-between">
         <div>
@@ -57,7 +35,7 @@
     </div>
   </div>
 
-  <div class="col-12 col-sm-6 col-xl-3">
+  <div class="col-12 col-md-4">
     <div class="stat-card">
       <div class="d-flex align-items-start justify-content-between">
         <div>
@@ -72,7 +50,7 @@
     </div>
   </div>
 
-  <div class="col-12 col-sm-6 col-xl-3">
+  <div class="col-12 col-md-4">
     <div class="stat-card">
       <div class="d-flex align-items-start justify-content-between">
         <div>
@@ -89,51 +67,39 @@
   </div>
 </div>
 
-{# ---------- SON ARIZALAR & ANLIK İÇERİDEKİLER ---------- #}
+{# ---------- AİDAT PASTA GRAFİĞİ & ANLIK İÇERİDEKİLER ---------- #}
 <div class="row g-4">
   <div class="col-12 col-lg-7">
     <div class="surface-card p-3 p-md-4 h-100">
       <div class="d-flex align-items-center justify-content-between mb-3">
-        <h2 class="h6 fw-bold mb-0"><i class="bi bi-wrench-adjustable text-warning me-2"></i>Son Arıza ve Talepler</h2>
-        <a href="{{ url_for('admin.tickets') }}" class="btn btn-sm btn-outline-secondary">Tümünü Gör</a>
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-pie-chart-fill text-success me-2"></i>Aidat Durum Dağılımı</h2>
+        <a href="{{ url_for('admin.dues') }}" class="btn btn-sm btn-outline-secondary">Aidatlara Git</a>
       </div>
 
-      {% if recent_tickets %}
-        <div class="table-responsive">
-          <table class="table table-clean align-middle mb-0">
-            <thead>
-              <tr>
-                <th>Daire</th>
-                <th>Konu / Kategori</th>
-                <th>Görevli</th>
-                <th>Durum</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for t in recent_tickets %}
-                <tr>
-                  <td class="fw-semibold text-nowrap">{{ t.block_name }} D:{{ t.door_no }}</td>
-                  <td>
-                    <div class="fw-semibold">{{ t.title }}</div>
-                    <small class="text-muted">{{ t.category }} · {{ t.created_at|dt_tr }}</small>
-                  </td>
-                  <td class="small">{{ t.staff_name or "Atanmadı" }}</td>
-                  <td>
-                    {% if t.status == 'Yeni' %}
-                      <span class="badge-pill badge-new">Yeni</span>
-                    {% elif t.status == 'İşlemde' %}
-                      <span class="badge-pill badge-inprogress">İşlemde</span>
-                    {% else %}
-                      <span class="badge-pill badge-resolved">Çözüldü</span>
-                    {% endif %}
-                  </td>
-                </tr>
+      {% if dues_chart_total_count > 0 %}
+        <div class="row g-3 align-items-center">
+          <div class="col-12 col-md-7">
+            <div class="mx-auto" style="position: relative; max-width: 320px; aspect-ratio: 1 / 1;">
+              <canvas id="duesPieChart" aria-label="Aidat durum dağılımı pasta grafiği" role="img"></canvas>
+            </div>
+          </div>
+          <div class="col-12 col-md-5">
+            <div class="d-flex flex-column gap-2">
+              {% set legend_classes = {'Ödendi': 'badge-paid', 'Bekliyor': 'badge-pending', 'Gecikmede': 'badge-overdue'} %}
+              {% for label in dues_chart.labels %}
+                <div class="p-2 px-3 rounded-3 border d-flex align-items-center justify-content-between gap-2">
+                  <span class="badge-pill {{ legend_classes[label] }}">{{ label }}</span>
+                  <div class="text-end">
+                    <div class="fw-bold small">{{ dues_chart.amounts[loop.index0]|tl }}</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">{{ dues_chart.counts[loop.index0] }} kayıt</div>
+                  </div>
+                </div>
               {% endfor %}
-            </tbody>
-          </table>
+            </div>
+          </div>
         </div>
       {% else %}
-        <p class="text-muted small mb-0">Henüz kayıtlı arıza bildirimi bulunmuyor.</p>
+        <p class="text-muted small mb-0">Henüz tanımlanmış aidat kaydı bulunmuyor.</p>
       {% endif %}
     </div>
   </div>
@@ -150,9 +116,9 @@
           {% for v in recent_visitors %}
             <div class="p-3 rounded-3 border bg-light bg-opacity-50 d-flex align-items-center justify-content-between gap-2">
               <div>
-                <div class="fw-semibold">{{ v.visitor_name }}</div>
+                <div class="fw-semibold">{{ v.visit_reason }}</div>
                 <div class="small text-muted">
-                  {{ v.block_name }} D:{{ v.door_no }} · {{ v.visit_reason }} · {{ v.entry_time|dt_tr }}
+                  {{ v.block_name }} D:{{ v.door_no }} · {{ v.entry_time|dt_tr }}
                 </div>
               </div>
               <div class="text-end">
@@ -171,4 +137,64 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if dues_chart_total_count > 0 %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const canvas = document.getElementById('duesPieChart');
+    if (!canvas || !window.Chart) return;
+
+    const chartData = {{ dues_chart|tojson }};
+    const totalCount = chartData.counts.reduce((a, b) => a + b, 0);
+    const totalAmount = chartData.amounts.reduce((a, b) => a + b, 0);
+    const tl = (v) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(v);
+
+    new Chart(canvas, {
+      type: 'pie',
+      data: {
+        labels: chartData.labels,
+        datasets: [{
+          data: chartData.amounts,
+          backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
+          borderColor: '#FFFFFF',
+          borderWidth: 3,
+          hoverOffset: 10
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { usePointStyle: true, padding: 16, font: { family: 'Inter', weight: '600' } }
+          },
+          tooltip: {
+            padding: 12,
+            backgroundColor: '#0F172A',
+            titleFont: { family: 'Inter', weight: '700' },
+            bodyFont: { family: 'Inter' },
+            callbacks: {
+              label: (ctx) => {
+                const i = ctx.dataIndex;
+                const amount = chartData.amounts[i];
+                const count = chartData.counts[i];
+                const amountPct = totalAmount > 0 ? ((amount / totalAmount) * 100).toFixed(1) : '0.0';
+                const countPct = totalCount > 0 ? ((count / totalCount) * 100).toFixed(1) : '0.0';
+                return [
+                  ` Tutar: ${tl(amount)} (%${amountPct})`,
+                  ` Adet: ${count} kayıt (%${countPct})`
+                ];
+              }
+            }
+          }
+        }
+      }
+    });
+  })();
+</script>
+{% endif %}
 {% endblock %}

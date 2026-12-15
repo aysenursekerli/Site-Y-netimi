@@ -5,7 +5,7 @@
 <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
   <div>
     <h1 class="h4 fw-bold mb-1">Güvenlik ve Giriş-Çıkış Denetimi</h1>
-    <p class="text-muted small mb-0">Güvenlik personelinin oluşturduğu tüm yaya ve araç kayıtlarının salt okunur denetim günlüğü.</p>
+    <p class="text-muted small mb-0">Güvenlik personelinin oluşturduğu tüm yaya ve araç kayıtlarının salt okunur denetim günlüğü. Ziyaretçi kimlik bilgileri gizlilik gereği gösterilmez.</p>
   </div>
   <span class="badge-pill badge-neutral align-self-start align-self-md-center">
     <i class="bi bi-eye"></i> Salt Okunur Log Ekranı
@@ -16,8 +16,8 @@
 <div class="surface-card p-3 mb-4">
   <form method="get" action="{{ url_for('admin.security_logs') }}" class="row g-2 align-items-end">
     <div class="col-12 col-md-3">
-      <label class="form-label small fw-semibold mb-1">Ad-Soyad veya Plaka</label>
-      <input type="text" name="arama" class="form-control" value="{{ search_q }}" placeholder="Örn: 34 KRC veya Emre">
+      <label class="form-label small fw-semibold mb-1">Araç Plakası</label>
+      <input type="text" name="arama" class="form-control" value="{{ search_q }}" placeholder="Örn: 34 KRC">
     </div>
     <div class="col-12 col-md-2">
       <label class="form-label small fw-semibold mb-1">Tarih</label>
@@ -55,9 +55,8 @@
       <thead>
         <tr>
           <th>Tip / Plaka</th>
-          <th>Ziyaretçi</th>
+          <th>Ziyaretçi Kategorisi</th>
           <th>Daire</th>
-          <th>Neden</th>
           <th>Giriş Saati</th>
           <th>Çıkış Saati</th>
           <th>Durum</th>
@@ -74,13 +73,16 @@
               {% endif %}
             </td>
             <td>
-              <div class="fw-semibold">{{ log.visitor_name }}</div>
+              {% set reason_icons = {'Misafir': 'bi-people-fill', 'Kurye': 'bi-box-seam-fill', 'Servis': 'bi-tools'} %}
+              <div class="fw-semibold">
+                <i class="bi {{ reason_icons.get(log.visit_reason, 'bi-person-fill') }} text-secondary me-1"></i>
+                {{ 'Kargo/Kurye' if log.visit_reason == 'Kurye' else log.visit_reason }}
+              </div>
               {% if log.is_pre_announced %}
                 <small class="text-primary"><i class="bi bi-bell-fill"></i> Sakin Ön Bildirimi</small>
               {% endif %}
             </td>
             <td class="fw-semibold text-nowrap">{{ log.block_name }} D:{{ log.door_no }}</td>
-            <td>{{ log.visit_reason }}</td>
             <td class="text-nowrap small">{{ log.entry_time|dt_tr }}</td>
             <td class="text-nowrap small">{{ log.exit_time|dt_tr }}</td>
             <td>
@@ -95,7 +97,7 @@
           </tr>
         {% else %}
           <tr>
-            <td colspan="7" class="text-center text-muted py-4">Arama kriterlerine uygun güvenlik kaydı bulunamadı.</td>
+            <td colspan="6" class="text-center text-muted py-4">Arama kriterlerine uygun güvenlik kaydı bulunamadı.</td>
           </tr>
         {% endfor %}
       </tbody>

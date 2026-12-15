@@ -80,23 +80,35 @@
           {% endif %}
         </div>
 
-        <form method="post" action="{{ url_for('admin.assign_ticket', ticket_id=t.id) }}" class="pt-3 border-top">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <label class="form-label small fw-semibold text-muted mb-1">Apartman Görevlisi Ataması</label>
-          <div class="d-flex flex-column flex-sm-row gap-2">
-            <select name="staff_id" class="form-select">
-              <option value="">Ortak Havuz (Atanmadı)</option>
-              {% for s in staff_list %}
-                <option value="{{ s.id }}" {% if t.assigned_staff_id == s.id %}selected{% endif %}>
-                  {{ s.first_name }} {{ s.last_name }}
-                </option>
-              {% endfor %}
-            </select>
-            <button type="submit" class="btn btn-navy text-nowrap">
-              <i class="bi bi-person-check"></i> Görevli Ata
-            </button>
+        {% if t.assigned_staff_id %}
+          <div class="pt-3 border-top d-flex align-items-center justify-content-between gap-2">
+            <div>
+              <div class="small fw-semibold text-muted">Atanan Apartman Görevlisi</div>
+              <div class="fw-bold"><i class="bi bi-person-badge-fill text-success me-1"></i>{{ t.staff_name or "Görevli" }}</div>
+            </div>
+            <span class="badge-pill badge-neutral"><i class="bi bi-lock-fill"></i> Atama kilitli</span>
           </div>
-        </form>
+        {% elif t.status == 'Çözüldü' %}
+          <div class="pt-3 border-top small text-muted">
+            <i class="bi bi-check2-circle text-success me-1"></i>Bu arıza görevli ataması yapılmadan kapatılmıştır.
+          </div>
+        {% else %}
+          <form method="post" action="{{ url_for('admin.assign_ticket', ticket_id=t.id) }}" class="pt-3 border-top">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="form-label small fw-semibold text-muted mb-1">Apartman Görevlisi Ataması <span class="fw-normal">(yalnızca bir kez yapılabilir)</span></label>
+            <div class="d-flex flex-column flex-sm-row gap-2">
+              <select name="staff_id" class="form-select" required>
+                <option value="">Görevli seçiniz...</option>
+                {% for s in staff_list %}
+                  <option value="{{ s.id }}">{{ s.first_name }} {{ s.last_name }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="btn btn-navy text-nowrap">
+                <i class="bi bi-person-check"></i> Görevli Ata
+              </button>
+            </div>
+          </form>
+        {% endif %}
       </div>
     </div>
   {% else %}

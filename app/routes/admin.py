@@ -1,10 +1,9 @@
 from datetime import date
-from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, redirect, render_template, request, send_file, url_for
 from werkzeug.security import generate_password_hash
 
 from app.auth_utils import roles_required
 from app.config import (
-    ANNOUNCEMENT_PRIORITIES,
     ROLE_ADMIN,
     ROLE_RESIDENT,
     ROLE_SECURITY,
@@ -20,16 +19,22 @@ bp = Blueprint("admin", __name__, url_prefix="/admin")
 def dashboard():
     sync_overdue_dues()
 
-    dues_summary = query_one(
+    # Aidat durum dağılımı (Pasta grafiği için)
+    status_rows = query_all(
         """
-        SELECT
-            COALESCE(SUM(CASE WHEN status = 'Ödendi' THEN amount ELSE 0 END), 0) AS collected_total,
-            COALESCE(SUM(CASE WHEN status IN ('Bekliyor', 'Gecikmede') THEN amount ELSE 0 END), 0) AS unpaid_total,
-            COALESCE(SUM(CASE WHEN status = 'Gecikmede' THEN amount ELSE 0 END), 0) AS overdue_total,
-            COUNT(CASE WHEN status = 'Gecikmede' THEN 1 END) AS overdue_count
+        SELECT status, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
         FROM dues
+        GROUP BY status
         """
     )
+    by_status = {r.status: r for r in status_rows}
+    dues_chart = {"labels": [], "counts": [], "amounts": []}
+    for st in ("Ödendi", "Bekliyor", "Gecikmede"):
+        row = by_status.get(st)
+        dues_chart["labels"].append(st)
+        dues_chart["counts"].append(int(row.cnt) if row else 0)
+        dues_chart["amounts"].append(round(float(row.total), 2) if row else 0.0)
+    dues_chart_total_count = sum(dues_chart["counts"])
 
     ticket_summary = query_one(
         """
@@ -56,58 +61,34 @@ def dashboard():
         """
     )
 
-    recent_tickets = query_all(
-        """
-        SELECT t.*, a.block_name, a.door_no,
-               r.first_name || ' ' || r.last_name AS resident_name,
-               s.first_name || ' ' || s.last_name AS staff_name
-        FROM tickets t
-        JOIN apartments a ON a.id = t.apartment_id
-        JOIN users r ON r.id = t.resident_id
-        LEFT JOIN users s ON s.id = t.assigned_staff_id
-        ORDER BY t.created_at DESC
-        LIMIT 5
-        """
-    )
-
+    # Ziyaretçi gizliliği: Ad-Soyad bilgisi yöneticiye gönderilmez
     recent_visitors = query_all(
         """
-        SELECT v.*, a.block_name, a.door_no
+        SELECT v.id, v.entry_type, v.plate_number, v.visit_reason, v.entry_time,
+               a.block_name, a.door_no
         FROM visitor_logs v
         JOIN apartments a ON a.id = v.apartment_id
         WHERE v.status = 'İçeride'
         ORDER BY v.entry_time DESC
-        LIMIT 5
+        LIMIT 6
         """
     )
 
-    total_dues = float(dues_summary.collected_total or 0) + float(dues_summary.unpaid_total or 0)
-    collection_rate = round((float(dues_summary.collected_total or 0) / total_dues) * 100) if total_dues > 0 else 0
-
     return render_template(
         "admin/dashboard.html",
-        dues_summary=dues_summary,
-        collection_rate=collection_rate,
         ticket_summary=ticket_summary,
         active_announcements_count=active_announcements.cnt,
         inside_visitors=inside_visitors,
-        recent_tickets=recent_tickets,
         recent_visitors=recent_visitors,
+        dues_chart=dues_chart,
+        dues_chart_total_count=dues_chart_total_count,
     )
 
 
 # ---------------------------------------------------------------------------
 # AİDAT VE FİNANS TAKİBİ
 # ---------------------------------------------------------------------------
-@bp.route("/aidatlar")
-@roles_required(ROLE_ADMIN)
-def dues():
-    sync_overdue_dues()
-
-    status_filter = request.args.get("durum", "").strip()
-    period_filter = request.args.get("donem", "").strip()
-    apt_filter = request.args.get("daire_id", "").strip()
-
+def _fetch_dues(status_filter="", period_filter="", apt_filter=""):
     where_clauses = ["1 = 1"]
     params = []
 
@@ -122,8 +103,7 @@ def dues():
         params.append(int(apt_filter))
 
     where_sql = " AND ".join(where_clauses)
-
-    dues_list = query_all(
+    return query_all(
         f"""
         SELECT d.*, a.block_name, a.floor, a.door_no,
                (SELECT u.first_name || ' ' || u.last_name FROM users u
@@ -137,20 +117,51 @@ def dues():
         tuple(params),
     )
 
-    apartments = query_all(
-        "SELECT * FROM apartments ORDER BY block_name ASC, CAST(door_no AS INTEGER) ASC"
-    )
-    periods = query_all("SELECT DISTINCT period FROM dues ORDER BY period DESC")
 
-    totals = query_one(
-        """
+def _dues_totals(status_filter="", period_filter="", apt_filter=""):
+    where_clauses = ["1 = 1"]
+    params = []
+
+    if status_filter in ("Ödendi", "Bekliyor", "Gecikmede"):
+        where_clauses.append("status = ?")
+        params.append(status_filter)
+    if period_filter:
+        where_clauses.append("period = ?")
+        params.append(period_filter)
+    if apt_filter.isdigit():
+        where_clauses.append("apartment_id = ?")
+        params.append(int(apt_filter))
+
+    where_sql = " AND ".join(where_clauses)
+    return query_one(
+        f"""
         SELECT
             COALESCE(SUM(CASE WHEN status = 'Ödendi' THEN amount ELSE 0 END), 0) AS paid_sum,
             COALESCE(SUM(CASE WHEN status = 'Bekliyor' THEN amount ELSE 0 END), 0) AS pending_sum,
             COALESCE(SUM(CASE WHEN status = 'Gecikmede' THEN amount ELSE 0 END), 0) AS overdue_sum
         FROM dues
-        """
+        WHERE {where_sql}
+        """,
+        tuple(params),
     )
+
+
+@bp.route("/aidatlar")
+@roles_required(ROLE_ADMIN)
+def dues():
+    sync_overdue_dues()
+
+    status_filter = request.args.get("durum", "").strip()
+    period_filter = request.args.get("donem", "").strip()
+    apt_filter = request.args.get("daire_id", "").strip()
+
+    dues_list = _fetch_dues(status_filter, period_filter, apt_filter)
+
+    apartments = query_all(
+        "SELECT * FROM apartments ORDER BY block_name ASC, CAST(door_no AS INTEGER) ASC"
+    )
+    periods = query_all("SELECT DISTINCT period FROM dues ORDER BY period DESC")
+    totals = _dues_totals()
 
     return render_template(
         "admin/dues.html",
@@ -164,6 +175,43 @@ def dues():
         default_period=date.today().strftime("%Y-%m"),
         default_due_date=date.today().strftime("%Y-%m-20"),
     )
+
+
+@bp.route("/aidatlar/pdf")
+@roles_required(ROLE_ADMIN)
+def dues_pdf():
+    """Aktif filtrelere göre aidat ve finans kayıtlarını Türkçe karakter destekli PDF olarak indirir."""
+    from app import format_date_tr, format_dt_tr, format_period_tr
+    from app.pdf_export import build_dues_pdf
+
+    sync_overdue_dues()
+
+    status_filter = request.args.get("durum", "").strip()
+    period_filter = request.args.get("donem", "").strip()
+    apt_filter = request.args.get("daire_id", "").strip()
+
+    filter_parts = []
+    if status_filter in ("Ödendi", "Bekliyor", "Gecikmede"):
+        filter_parts.append(f"Durum: {status_filter}")
+    if period_filter:
+        filter_parts.append(f"Dönem: {format_period_tr(period_filter)}")
+    if apt_filter.isdigit():
+        apt = query_one("SELECT block_name, door_no FROM apartments WHERE id = ?", (int(apt_filter),))
+        if apt:
+            filter_parts.append(f"Daire: {apt.block_name} Daire {apt.door_no}")
+
+    filter_summary = " · ".join(filter_parts) if filter_parts else "Tümü (Filtresiz)"
+
+    pdf_buffer = build_dues_pdf(
+        _fetch_dues(status_filter, period_filter, apt_filter),
+        _dues_totals(status_filter, period_filter, apt_filter),
+        period_formatter=format_period_tr,
+        date_formatter=format_date_tr,
+        datetime_formatter=format_dt_tr,
+        filter_summary=filter_summary,
+    )
+    filename = f"aidat_finans_raporu_{date.today().strftime('%Y%m%d')}.pdf"
+    return send_file(pdf_buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
 @bp.route("/aidatlar/ekle", methods=["POST"])
@@ -310,19 +358,23 @@ def tickets():
 @roles_required(ROLE_ADMIN)
 def assign_ticket(ticket_id):
     staff_id_raw = request.form.get("staff_id", "").strip()
-    ticket = query_one("SELECT id, status FROM tickets WHERE id = ?", (ticket_id,))
+    ticket = query_one("SELECT id, status, assigned_staff_id FROM tickets WHERE id = ?", (ticket_id,))
     if ticket is None:
         flash("Arıza kaydı bulunamadı.", "danger")
         return redirect(url_for("admin.tickets"))
 
-    if not staff_id_raw:
-        execute("UPDATE tickets SET assigned_staff_id = NULL WHERE id = ?", (ticket_id,))
-        flash("Arıza görevli ataması kaldırıldı ve ortak havuza alındı.", "info")
+    # Tek seferlik atama kuralı: görevli atanmış arızaya yeniden atama yapılamaz
+    if ticket.assigned_staff_id is not None:
+        flash(f"Arıza #{ticket_id} için zaten bir görevli atanmış; yeniden atama yapılamaz.", "warning")
+        return redirect(request.referrer or url_for("admin.tickets"))
+
+    if ticket.status == "Çözüldü":
+        flash("Çözülmüş bir arızaya görevli atanamaz.", "warning")
         return redirect(request.referrer or url_for("admin.tickets"))
 
     if not staff_id_raw.isdigit():
-        flash("Geçersiz görevli seçimi.", "danger")
-        return redirect(url_for("admin.tickets"))
+        flash("Lütfen atanacak apartman görevlisini seçin.", "danger")
+        return redirect(request.referrer or url_for("admin.tickets"))
 
     staff = query_one(
         "SELECT id, first_name, last_name FROM users WHERE id = ? AND role = ? AND is_active = 1",
@@ -332,10 +384,15 @@ def assign_ticket(ticket_id):
         flash("Seçilen apartman görevlisi bulunamadı.", "danger")
         return redirect(url_for("admin.tickets"))
 
-    execute(
-        "UPDATE tickets SET assigned_staff_id = ? WHERE id = ?",
+    # Yarış durumuna karşı koşullu güncelleme
+    updated = execute(
+        "UPDATE tickets SET assigned_staff_id = ? WHERE id = ? AND assigned_staff_id IS NULL",
         (staff.id, ticket_id),
     )
+    if not updated:
+        flash(f"Arıza #{ticket_id} bu sırada başka bir görevliye atandı; yeniden atama yapılamaz.", "warning")
+        return redirect(request.referrer or url_for("admin.tickets"))
+
     flash(f"Arıza #{ticket_id} başarıyla {staff.first_name} {staff.last_name} adlı görevliye atandı.", "success")
     return redirect(request.referrer or url_for("admin.tickets"))
 
@@ -362,22 +419,19 @@ def announcements():
 def add_announcement():
     title = request.form.get("title", "").strip()
     content = request.form.get("content", "").strip()
-    priority = request.form.get("priority", "Normal").strip()
-    is_active = request.form.get("is_active") == "1"
+    priority = "Acil" if request.form.get("is_urgent") == "1" else "Normal"
 
     if not title or not content:
         flash("Duyuru başlığı ve içeriği boş bırakılamaz.", "danger")
         return redirect(url_for("admin.announcements"))
 
-    if priority not in ANNOUNCEMENT_PRIORITIES:
-        priority = "Normal"
-
+    # Yeni duyurular her zaman doğrudan yayına alınır
     insert_returning_id(
         """
         INSERT INTO announcements (title, content, priority, published_at, is_active, created_by)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (title, content, priority, now_str(), is_active, g.user.id),
+        (title, content, priority, now_str(), True, g.user.id),
     )
     flash("Yeni duyuru başarıyla yayınlandı.", "success")
     return redirect(url_for("admin.announcements"))
@@ -388,14 +442,11 @@ def add_announcement():
 def edit_announcement(ann_id):
     title = request.form.get("title", "").strip()
     content = request.form.get("content", "").strip()
-    priority = request.form.get("priority", "Normal").strip()
+    priority = "Acil" if request.form.get("is_urgent") == "1" else "Normal"
 
     if not title or not content:
         flash("Başlık ve içerik zorunludur.", "danger")
         return redirect(url_for("admin.announcements"))
-
-    if priority not in ANNOUNCEMENT_PRIORITIES:
-        priority = "Normal"
 
     execute(
         "UPDATE announcements SET title = ?, content = ?, priority = ? WHERE id = ?",
@@ -413,9 +464,16 @@ def toggle_announcement(ann_id):
         flash("Duyuru bulunamadı.", "danger")
         return redirect(url_for("admin.announcements"))
 
-    new_state = not bool(ann.is_active)
-    execute("UPDATE announcements SET is_active = ? WHERE id = ?", (new_state, ann_id))
-    flash("Duyuru tekrar yayına alındı." if new_state else "Duyuru yayından kaldırıldı.", "info")
+    if ann.is_active:
+        execute("UPDATE announcements SET is_active = ? WHERE id = ?", (False, ann_id))
+        flash("Duyuru yayından kaldırıldı.", "info")
+    else:
+        # Tekrar yayınlanırken yayın tarihi güncel tarih/saat ile yenilenir
+        execute(
+            "UPDATE announcements SET is_active = ?, published_at = ? WHERE id = ?",
+            (True, now_str(), ann_id),
+        )
+        flash("Duyuru güncel tarihle tekrar yayına alındı.", "success")
     return redirect(url_for("admin.announcements"))
 
 
@@ -442,11 +500,9 @@ def security_logs():
     params = []
 
     if search_q:
-        like_term = f"%{search_q}%"
-        where_clauses.append(
-            "(LOWER(v.visitor_name) LIKE LOWER(?) OR LOWER(COALESCE(v.plate_number, '')) LIKE LOWER(?))"
-        )
-        params.extend([like_term, like_term])
+        # Gizlilik: ziyaretçi adı ile arama yapılmaz, yalnızca plaka aranır
+        where_clauses.append("LOWER(COALESCE(v.plate_number, '')) LIKE LOWER(?)")
+        params.append(f"%{search_q}%")
 
     if date_filter:
         where_clauses.append(
@@ -464,13 +520,14 @@ def security_logs():
 
     where_sql = " AND ".join(where_clauses)
 
+    # Ziyaretçi gizliliği: Ad-Soyad (visitor_name) yöneticiye gönderilmez
     logs = query_all(
         f"""
-        SELECT v.*, a.block_name, a.door_no,
-               u.first_name || ' ' || u.last_name AS created_by_name
+        SELECT v.id, v.entry_type, v.plate_number, v.visit_reason, v.entry_time,
+               v.exit_time, v.status, v.is_pre_announced, v.created_at,
+               a.block_name, a.door_no
         FROM visitor_logs v
         JOIN apartments a ON a.id = v.apartment_id
-        LEFT JOIN users u ON u.id = v.created_by
         WHERE {where_sql}
         ORDER BY COALESCE(v.entry_time, v.created_at) DESC
         """,
@@ -523,10 +580,19 @@ def users_apartments():
         """
     )
 
+    # Plakalar Güvenlik Panelinden tanımlanır; burada yalnızca salt okunur gösterilir
+    vehicles = query_all(
+        "SELECT apartment_id, plate_number FROM resident_vehicles ORDER BY plate_number ASC"
+    )
+    plates_by_apt = {}
+    for v in vehicles:
+        plates_by_apt.setdefault(v.apartment_id, []).append(v.plate_number)
+
     return render_template(
         "admin/users_apartments.html",
         apartments=apartments,
         users=users,
+        plates_by_apt=plates_by_apt,
     )
 
 

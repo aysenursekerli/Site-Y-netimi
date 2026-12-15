@@ -77,6 +77,17 @@ CREATE TABLE IF NOT EXISTS visitor_logs (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Sakin / daire araç plakaları (plaka tanımlama Güvenlik Panelinden yapılacaktır)
+CREATE TABLE IF NOT EXISTS resident_vehicles (
+    id SERIAL PRIMARY KEY,
+    apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    plate_number VARCHAR(25) NOT NULL UNIQUE,
+    vehicle_note VARCHAR(120),
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_apartment ON users(apartment_id);
 CREATE INDEX IF NOT EXISTS idx_dues_apartment_status ON dues(apartment_id, status);
@@ -85,3 +96,4 @@ CREATE INDEX IF NOT EXISTS idx_tickets_apartment ON tickets(apartment_id);
 CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active, published_at);
 CREATE INDEX IF NOT EXISTS idx_visitor_logs_status ON visitor_logs(status, entry_time);
 CREATE INDEX IF NOT EXISTS idx_visitor_logs_apartment ON visitor_logs(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_resident_vehicles_apartment ON resident_vehicles(apartment_id);
