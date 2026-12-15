@@ -6,7 +6,7 @@
   <title>{% block title %}Site Yönetim Sistemi{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
@@ -45,11 +45,11 @@
 
   {# ---------- YAN MENÜ İÇERİĞİ MAKROSU ---------- #}
   {% macro sidebar_nav() %}
-    <div class="d-flex align-items-center gap-2 px-2 pb-3 mb-3 border-bottom border-secondary border-opacity-25">
+    <div class="d-flex align-items-center gap-2 px-2 pb-3 mb-3 border-bottom sidebar-divider">
       <span class="brand-badge"><i class="bi bi-buildings"></i></span>
       <div>
         <div class="fw-bold text-white lh-sm">SiteYönetim</div>
-        <small class="text-white-50">{{ role_labels.get(current_user.role, current_user.role) }} Paneli</small>
+        <small style="color: rgba(236, 253, 245, 0.68);">{{ role_labels.get(current_user.role, current_user.role) }} Paneli</small>
       </div>
     </div>
 
@@ -106,16 +106,16 @@
       {% endif %}
     </nav>
 
-    <div class="pt-3 mt-3 border-top border-secondary border-opacity-25">
+    <div class="pt-3 mt-3 border-top sidebar-divider">
       <div class="d-flex align-items-center gap-2 px-2 mb-3">
-        <div class="rounded-circle bg-white bg-opacity-10 text-white fw-bold d-flex align-items-center justify-content-center" style="width:38px;height:38px;flex-shrink:0;">
+        <div class="sidebar-avatar">
           {{ current_user.first_name[:1] }}{{ current_user.last_name[:1] }}
         </div>
         <div class="overflow-hidden">
-          <div class="text-white fw-semibold text-truncate" style="font-size:0.9rem;">
+          <div class="text-white fw-semibold text-truncate" style="font-size:0.88rem;">
             {{ current_user.first_name }} {{ current_user.last_name }}
           </div>
-          <div class="text-white-50 text-truncate" style="font-size:0.76rem;">
+          <div class="text-truncate" style="font-size:0.75rem; color: rgba(236, 253, 245, 0.68);">
             {% if current_user.block_name %}
               {{ current_user.block_name }} · Kat {{ current_user.floor }} · Daire {{ current_user.door_no }}
             {% else %}
@@ -156,7 +156,7 @@
         {% if messages %}
           <div class="mb-3">
             {% for category, message in messages %}
-              <div class="alert alert-{{ category }} alert-dismissible fade show auto-dismiss rounded-4 shadow-sm border-0 mb-2" role="alert">
+              <div class="alert alert-{{ category }} alert-dismissible fade show auto-dismiss mb-2" role="alert">
                 <i class="bi {% if category == 'success' %}bi-check-circle-fill{% elif category == 'danger' %}bi-exclamation-triangle-fill{% elif category == 'warning' %}bi-exclamation-circle-fill{% else %}bi-info-circle-fill{% endif %} me-2"></i>
                 {{ message }}
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Kapat"></button>

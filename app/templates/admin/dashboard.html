@@ -158,10 +158,10 @@
         labels: chartData.labels,
         datasets: [{
           data: chartData.amounts,
-          backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
+          backgroundColor: ['#064E3B', '#D97706', '#DC2626'],
           borderColor: '#FFFFFF',
-          borderWidth: 3,
-          hoverOffset: 10
+          borderWidth: 2,
+          hoverOffset: 8
         }]
       },
       options: {
@@ -170,13 +170,13 @@
         plugins: {
           legend: {
             position: 'bottom',
-            labels: { usePointStyle: true, padding: 16, font: { family: 'Inter', weight: '600' } }
+            labels: { usePointStyle: true, padding: 14, color: '#1C1917', font: { family: 'Plus Jakarta Sans', weight: '600' } }
           },
           tooltip: {
-            padding: 12,
-            backgroundColor: '#0F172A',
-            titleFont: { family: 'Inter', weight: '700' },
-            bodyFont: { family: 'Inter' },
+            padding: 10,
+            backgroundColor: '#1C1917',
+            titleFont: { family: 'Plus Jakarta Sans', weight: '700' },
+            bodyFont: { family: 'Plus Jakarta Sans' },
             callbacks: {
               label: (ctx) => {
                 const i = ctx.dataIndex;
