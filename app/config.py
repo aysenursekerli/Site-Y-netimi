@@ -32,9 +32,13 @@ ROLE_LABELS = {
 TICKET_CATEGORIES = [
     "Elektrik",
     "Su/Tesisat",
+    "Doğalgaz/Isıtma",
     "Asansör",
+    "İnternet/İnterkom",
+    "Otopark/Kapı",
     "Temizlik",
-    "Diğer",
+    "Bahçe/Peyzaj",
+    "Ortak Alan/Yapı",
 ]
 
 TICKET_STATUSES = ["Yeni", "İşlemde", "Çözüldü"]

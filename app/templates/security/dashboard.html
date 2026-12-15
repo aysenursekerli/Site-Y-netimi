@@ -5,7 +5,7 @@
 <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
   <div>
     <h1 class="h4 fw-bold mb-1">Güvenlik & Giriş-Çıkış Kontrolü</h1>
-    <p class="text-muted small mb-0">Tek dokunuşla yaya/araç girişi oluşturun, beklenen misafirleri içeri alın ve çıkışları kaydedin.</p>
+    <p class="text-muted small mb-0">Tek dokunuşla yaya/araç girişi oluşturun, sakin plakalarını tanımlayın ve çıkışları kaydedin.</p>
   </div>
   <div class="d-flex flex-wrap gap-2">
     <span class="badge-pill badge-inside py-2 px-3"><i class="bi bi-people-fill"></i> İçeride: {{ counts.inside_total }}</span>
@@ -14,7 +14,7 @@
   </div>
 </div>
 
-<div class="row g-4">
+<div class="row g-4 mb-4">
   {# ---------- SOL SÜTUN: HIZLI GİRİŞ KAYIT FORMU & BEKLENEN MİSAFİRLER ---------- #}
   <div class="col-12 col-lg-5">
     <div class="surface-card p-3 p-md-4 mb-4">
@@ -40,47 +40,81 @@
         </div>
 
         <div class="mb-3" data-plate-group>
-          <label class="form-label small fw-semibold">Araç Plakası</label>
-          <input type="text" name="plate_number" class="form-control form-control-lg text-uppercase fw-bold" placeholder="34 ABC 123">
-        </div>
-
-        <div class="mb-3">
-          <label class="form-label small fw-semibold">Ziyaretçi Adı Soyadı</label>
-          <input type="text" name="visitor_name" class="form-control" placeholder="Ad Soyad veya Firma Adı" required>
-        </div>
-
-        <div class="mb-3">
-          <label class="form-label small fw-semibold">Gidilecek Daire</label>
-          <select name="apartment_id" class="form-select" required>
-            <option value="">Daire seçiniz...</option>
-            {% for apt in apartments %}
-              <option value="{{ apt.id }}">
-                {{ apt.block_name }} · Daire {{ apt.door_no }}{% if apt.resident_name %} ({{ apt.resident_name }}){% endif %}
-              </option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div class="mb-4">
-          <label class="form-label small fw-semibold">Ziyaret Nedeni</label>
-          <div class="row g-2">
-            {% for reason in visit_reasons %}
-              <div class="col-4">
-                <input type="radio" class="btn-check" name="visit_reason" id="reason_{{ loop.index }}" value="{{ reason }}" {% if loop.first %}checked{% endif %}>
-                <label class="btn btn-outline-secondary w-100 py-2" for="reason_{{ loop.index }}">{{ reason }}</label>
-              </div>
-            {% endfor %}
+          <label for="securityPlateInput" class="form-label small fw-semibold">Araç Plakası</label>
+          <input type="text" id="securityPlateInput" name="plate_number"
+                 class="form-control form-control-lg text-uppercase fw-bold"
+                 placeholder="Plaka yazın (Örn: 34AYSE01)"
+                 data-lookup-url="{{ url_for('security.lookup_plate') }}"
+                 autocomplete="off">
+          <div id="plateInitialHint" class="form-text text-muted small mt-1">
+            <i class="bi bi-info-circle me-1"></i>Plakayı yazdığınızda kayıtlı sakin aracı otomatik tanınır; kayıtlı değilse ziyaretçi alanları açılır.
+          </div>
+          <div id="residentVehicleAlert" class="d-none mt-2 p-3 rounded-3 border" style="background-color: #ECFDF5; border-color: #A7F3D0 !important;">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+              <span class="badge-pill badge-paid"><i class="bi bi-patch-check-fill"></i> Kayıtlı Sakin Aracı</span>
+              <span id="residentVehicleNote" class="small text-muted"></span>
+            </div>
+            <div id="residentVehicleMeta" class="fw-bold text-success small"></div>
+            <div class="small text-muted mt-1">İsim veya daire girmenize gerek yok; tek tıkla içeri alabilirsiniz.</div>
+          </div>
+          <div id="unregisteredPlateHint" class="d-none mt-2 p-2 px-3 rounded-3 border bg-light small text-muted">
+            <i class="bi bi-person-plus me-1 text-warning"></i>Kayıtlı sakin aracı bulunamadı — lütfen ziyaretçi bilgilerini doldurun.
           </div>
         </div>
 
-        <button type="submit" class="btn btn-emerald btn-touch w-100">
-          <i class="bi bi-door-open-fill"></i> Giriş Kaydı Oluştur
+        <div id="pedestrianOnlyHint" class="d-none mb-3 p-2 px-3 rounded-3 border bg-light small text-muted">
+          <i class="bi bi-info-circle me-1 text-success"></i>Yalnızca dışarıdan gelen misafir, kurye ve servis yaya girişleri içindir; site sakinleri için yaya giriş kaydı oluşturulmaz.
+        </div>
+
+        <div id="visitorFieldsGroup" class="d-none">
+          <div class="mb-3">
+            <label for="securityVisitorNameInput" class="form-label small fw-semibold">Ziyaretçi Adı Soyadı</label>
+            <input type="text" id="securityVisitorNameInput" name="visitor_name" class="form-control"
+                   placeholder="Ad Soyad veya Firma Adı"
+                   data-resident-lookup-url="{{ url_for('security.lookup_resident') }}"
+                   autocomplete="off">
+            <div id="pedestrianResidentMatch" class="d-none mt-2 p-2 px-3 rounded-3 border" style="background-color: #ECFDF5; border-color: #A7F3D0 !important;">
+              <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="badge-pill badge-paid"><i class="bi bi-house-check-fill"></i> Kayıtlı Site Sakini</span>
+              </div>
+              <div id="pedestrianResidentList" class="small fw-semibold text-success"></div>
+              <div class="small text-muted mt-1">Site sakini ise yaya giriş kaydı oluşturmanıza gerek yoktur.</div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="securityAptSelect" class="form-label small fw-semibold">Gidilecek Daire</label>
+            <select id="securityAptSelect" name="apartment_id" class="form-select">
+              <option value="">Daire seçiniz...</option>
+              {% for apt in apartments %}
+                <option value="{{ apt.id }}">
+                  {{ apt.block_name }} · Daire {{ apt.door_no }}{% if apt.resident_name %} ({{ apt.resident_name }}){% endif %}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="mb-4">
+            <label class="form-label small fw-semibold">Ziyaret Nedeni</label>
+            <div class="row g-2">
+              {% for reason in visit_reasons %}
+                <div class="col-4">
+                  <input type="radio" class="btn-check" name="visit_reason" id="reason_{{ loop.index }}" value="{{ reason }}" {% if loop.first %}checked{% endif %}>
+                  <label class="btn btn-outline-secondary w-100 py-2" for="reason_{{ loop.index }}">{{ reason }}</label>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" id="securityEntrySubmitBtn" class="btn btn-emerald btn-touch w-100" disabled>
+          <i class="bi bi-door-open-fill"></i> <span id="securityEntrySubmitLabel">Plaka Girin</span>
         </button>
       </form>
     </div>
 
     {# ---------- BEKLENEN MİSAFİRLER (SAKİN ÖN BİLDİRİMLERİ) ---------- #}
-    <div class="surface-card p-3 p-md-4 border-warning border-opacity-50">
+    <div class="surface-card p-3 p-md-4 mb-4">
       <div class="d-flex align-items-center justify-content-between mb-3">
         <h2 class="h6 fw-bold mb-0"><i class="bi bi-bell-fill text-warning me-2"></i>Beklenen Misafirler (Ön Bildirim)</h2>
         <span class="badge-pill badge-expected">{{ expected_guests|length }}</span>
@@ -89,18 +123,23 @@
       {% if expected_guests %}
         <div class="d-flex flex-column gap-3">
           {% for eg in expected_guests %}
-            <div class="p-3 rounded-3 border bg-warning bg-opacity-10">
+            <div class="p-3 rounded-3 border bg-light">
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
                 <span class="fw-bold">{{ eg.visitor_name }}</span>
-                <span class="badge bg-dark rounded-pill">{{ eg.block_name }} D:{{ eg.door_no }}</span>
+                <span class="badge bg-dark">{{ eg.block_name }} D:{{ eg.door_no }}</span>
               </div>
               <div class="small text-muted mb-2">
                 {{ eg.entry_type }} · {{ eg.visit_reason }}
                 {% if eg.announced_by %} · Bildiren: {{ eg.announced_by }}{% endif %}
               </div>
-              {% if eg.plate_number %}
-                <div class="mb-2"><span class="plate-tag"><span>{{ eg.plate_number }}</span></span></div>
-              {% endif %}
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                {% if eg.plate_number %}
+                  <span class="plate-tag"><span>{{ eg.plate_number }}</span></span>
+                {% endif %}
+                {% if eg.resident_plate_id %}
+                  <span class="badge-pill badge-paid"><i class="bi bi-patch-check-fill"></i> Kayıtlı Sakin Aracı</span>
+                {% endif %}
+              </div>
               <form method="post" action="{{ url_for('security.checkin_preannounced', log_id=eg.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-emerald btn-touch w-100">
@@ -126,9 +165,9 @@
       {# Canlı + Sunucu Arama Kutusu #}
       <form method="get" action="{{ url_for('security.dashboard') }}" class="mb-3">
         <div class="input-group">
-          <span class="input-group-text bg-light"><i class="bi bi-search text-secondary"></i></span>
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
           <input type="text" id="activeInsideLiveSearch" name="arama" value="{{ search_q }}"
-                 class="form-control" placeholder="Plaka, ziyaretçi adı veya daire ara (Örn: 34 KRC, A Blok 1)...">
+                 class="form-control" placeholder="Plaka, ziyaretçi adı veya daire ara (Örn: 34KRC, A Blok 1)...">
           {% if search_q %}
             <a href="{{ url_for('security.dashboard') }}" class="btn btn-outline-secondary">Temizle</a>
           {% endif %}
@@ -145,7 +184,10 @@
                 <div>
                   <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                     <span class="fw-bold fs-6">{{ item.visitor_name }}</span>
-                    <span class="badge bg-dark rounded-pill">{{ item.block_name }} D:{{ item.door_no }}</span>
+                    <span class="badge bg-dark">{{ item.block_name }} D:{{ item.door_no }}</span>
+                    {% if item.resident_plate_id %}
+                      <span class="badge-pill badge-paid"><i class="bi bi-patch-check-fill"></i> Kayıtlı Sakin Aracı</span>
+                    {% endif %}
                     {% if item.is_pre_announced %}
                       <span class="badge-pill badge-expected">Ön Bildirimli</span>
                     {% endif %}
@@ -199,7 +241,12 @@
               {% for ex in recent_exits %}
                 <tr>
                   <td>
-                    <div class="fw-semibold">{{ ex.visitor_name }}</div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <span class="fw-semibold">{{ ex.visitor_name }}</span>
+                      {% if ex.resident_plate_id %}
+                        <span class="badge-pill badge-paid">Kayıtlı Sakin Aracı</span>
+                      {% endif %}
+                    </div>
                     {% if ex.plate_number %}<small class="text-muted">{{ ex.plate_number }}</small>{% endif %}
                   </td>
                   <td class="text-nowrap">{{ ex.block_name }} D:{{ ex.door_no }}</td>
@@ -215,5 +262,79 @@
       {% endif %}
     </div>
   </div>
+</div>
+
+{# ---------- SAKİN ARAÇ PLAKASI TANIMLAMA VE YÖNETİMİ ---------- #}
+<div class="surface-card p-3 p-md-4" id="sakinPlakalari">
+  <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-3">
+    <div>
+      <h2 class="h6 fw-bold mb-1"><i class="bi bi-car-front-fill text-success me-2"></i>Sakin Araç Plakaları ({{ resident_plates|length }})</h2>
+      <p class="text-muted small mb-0">Bir site sakinine birden fazla araç plakası tanımlayabilirsiniz. Plakalar otomatik olarak büyük harf ve boşluksuz kaydedilir.</p>
+    </div>
+  </div>
+
+  <form method="post" action="{{ url_for('security.add_resident_plate') }}" class="row g-2 align-items-end pb-3 mb-3 border-bottom">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-12 col-md-4">
+      <label class="form-label small fw-semibold">Site Sakini</label>
+      <select name="user_id" class="form-select" required>
+        <option value="">Site sakini seçiniz...</option>
+        {% for r in residents %}
+          <option value="{{ r.id }}">
+            {{ r.first_name }} {{ r.last_name }}{% if r.block_name %} ({{ r.block_name }} · D:{{ r.door_no }}){% endif %}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold">Araç Plakası</label>
+      <input type="text" name="plate_number" class="form-control text-uppercase fw-semibold" placeholder="Örn: 34 abc 12" required>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-semibold">Araç Notu (İsteğe Bağlı)</label>
+      <input type="text" name="vehicle_note" class="form-control" placeholder="Örn: Beyaz Toyota Corolla">
+    </div>
+    <div class="col-12 col-md-2">
+      <button type="submit" class="btn btn-emerald w-100">
+        <i class="bi bi-plus-circle"></i> Plaka Ekle
+      </button>
+    </div>
+  </form>
+
+  {% if resident_plates %}
+    <div class="table-responsive">
+      <table class="table table-clean align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Plaka</th>
+            <th>Site Sakini</th>
+            <th>Daire</th>
+            <th>Araç Notu</th>
+            <th class="text-end">İşlem</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rp in resident_plates %}
+            <tr>
+              <td class="text-nowrap"><span class="plate-tag"><span>{{ rp.plate_number }}</span></span></td>
+              <td class="fw-semibold text-nowrap">{{ rp.resident_name }}</td>
+              <td class="text-nowrap">
+                {% if rp.block_name %}{{ rp.block_name }} · Daire {{ rp.door_no }}{% else %}—{% endif %}
+              </td>
+              <td class="small text-muted">{{ rp.vehicle_note or "—" }}</td>
+              <td class="text-end">
+                <form method="post" action="{{ url_for('security.delete_resident_plate', plate_id=rp.id) }}" class="d-inline" onsubmit="return confirm('{{ rp.plate_number }} plakasını kaldırmak istediğinize emin misiniz?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i> Kaldır</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted small mb-0">Henüz kayıtlı sakin plakası bulunmuyor.</p>
+  {% endif %}
 </div>
 {% endblock %}

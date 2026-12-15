@@ -39,9 +39,12 @@ CREATE TABLE IF NOT EXISTS dues (
 
 CREATE TABLE IF NOT EXISTS tickets (
     id SERIAL PRIMARY KEY,
-    resident_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    resident_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
-    category VARCHAR(40) NOT NULL CHECK (category IN ('Elektrik', 'Su/Tesisat', 'Asansör', 'Temizlik', 'Diğer')),
+    category VARCHAR(40) NOT NULL CHECK (category IN (
+        'Elektrik', 'Su/Tesisat', 'Doğalgaz/Isıtma', 'Asansör',
+        'İnternet/İnterkom', 'Otopark/Kapı', 'Temizlik', 'Bahçe/Peyzaj', 'Ortak Alan/Yapı'
+    )),
     title VARCHAR(160) NOT NULL,
     description TEXT NOT NULL,
     photo_path VARCHAR(255),
@@ -68,7 +71,7 @@ CREATE TABLE IF NOT EXISTS visitor_logs (
     visitor_name VARCHAR(120) NOT NULL,
     plate_number VARCHAR(25),
     apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
-    visit_reason VARCHAR(30) NOT NULL CHECK (visit_reason IN ('Misafir', 'Kurye', 'Servis')),
+    visit_reason VARCHAR(30) NOT NULL CHECK (visit_reason IN ('Misafir', 'Kurye', 'Servis', 'Site Sakini')),
     entry_time TIMESTAMP,
     exit_time TIMESTAMP,
     status VARCHAR(20) NOT NULL DEFAULT 'İçeride' CHECK (status IN ('Bekleniyor', 'İçeride', 'Çıkış Yaptı')),
@@ -77,12 +80,11 @@ CREATE TABLE IF NOT EXISTS visitor_logs (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Sakin / daire araç plakaları (plaka tanımlama Güvenlik Panelinden yapılacaktır)
-CREATE TABLE IF NOT EXISTS resident_vehicles (
+-- Sakin araç plakaları (3NF 1:N - bir sakinin birden fazla aracı olabilir; plaka Güvenlik Panelinden tanımlanır)
+CREATE TABLE IF NOT EXISTS resident_plates (
     id SERIAL PRIMARY KEY,
-    apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
-    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    plate_number VARCHAR(25) NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plate_number VARCHAR(20) NOT NULL UNIQUE,
     vehicle_note VARCHAR(120),
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -96,4 +98,4 @@ CREATE INDEX IF NOT EXISTS idx_tickets_apartment ON tickets(apartment_id);
 CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active, published_at);
 CREATE INDEX IF NOT EXISTS idx_visitor_logs_status ON visitor_logs(status, entry_time);
 CREATE INDEX IF NOT EXISTS idx_visitor_logs_apartment ON visitor_logs(apartment_id);
-CREATE INDEX IF NOT EXISTS idx_resident_vehicles_apartment ON resident_vehicles(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_resident_plates_user ON resident_plates(user_id);

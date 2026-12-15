@@ -33,11 +33,11 @@ def dashboard():
         tickets = query_all(
             """
             SELECT t.*, a.block_name, a.floor, a.door_no,
-                   r.first_name || ' ' || r.last_name AS resident_name,
-                   r.phone AS resident_phone
+                   COALESCE(r.first_name || ' ' || r.last_name, 'Eski Sakin') AS resident_name,
+                   COALESCE(r.phone, '') AS resident_phone
             FROM tickets t
             JOIN apartments a ON a.id = t.apartment_id
-            JOIN users r ON r.id = t.resident_id
+            LEFT JOIN users r ON r.id = t.resident_id
             WHERE t.assigned_staff_id = ? AND t.status IN ('Yeni', 'İşlemde')
             ORDER BY CASE t.status WHEN 'İşlemde' THEN 1 ELSE 2 END, t.created_at ASC
             """,
@@ -48,11 +48,11 @@ def dashboard():
         tickets = query_all(
             """
             SELECT t.*, a.block_name, a.floor, a.door_no,
-                   r.first_name || ' ' || r.last_name AS resident_name,
-                   r.phone AS resident_phone
+                   COALESCE(r.first_name || ' ' || r.last_name, 'Eski Sakin') AS resident_name,
+                   COALESCE(r.phone, '') AS resident_phone
             FROM tickets t
             JOIN apartments a ON a.id = t.apartment_id
-            JOIN users r ON r.id = t.resident_id
+            LEFT JOIN users r ON r.id = t.resident_id
             WHERE t.assigned_staff_id IS NULL AND t.status = 'Yeni'
             ORDER BY t.created_at ASC
             """
@@ -62,11 +62,11 @@ def dashboard():
         tickets = query_all(
             """
             SELECT t.*, a.block_name, a.floor, a.door_no,
-                   r.first_name || ' ' || r.last_name AS resident_name,
-                   r.phone AS resident_phone
+                   COALESCE(r.first_name || ' ' || r.last_name, 'Eski Sakin') AS resident_name,
+                   COALESCE(r.phone, '') AS resident_phone
             FROM tickets t
             JOIN apartments a ON a.id = t.apartment_id
-            JOIN users r ON r.id = t.resident_id
+            LEFT JOIN users r ON r.id = t.resident_id
             WHERE t.assigned_staff_id = ? AND t.status = 'Çözüldü'
             ORDER BY t.closed_at DESC
             LIMIT 25

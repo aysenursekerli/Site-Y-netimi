@@ -60,12 +60,23 @@ def dashboard():
         (apt_id,),
     )
 
+    my_plates = query_all(
+        """
+        SELECT id, plate_number, vehicle_note, created_at
+        FROM resident_plates
+        WHERE user_id = ?
+        ORDER BY created_at DESC, plate_number ASC
+        """,
+        (g.user.id,),
+    )
+
     return render_template(
         "resident/dashboard.html",
         dues_summary=dues_summary,
         latest_announcement=latest_announcement,
         open_tickets=open_tickets,
         upcoming_guests=upcoming_guests,
+        my_plates=my_plates,
     )
 
 

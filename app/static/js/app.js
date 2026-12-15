@@ -75,7 +75,196 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 6. Flash mesajlarını 6 saniye sonra yumuşakça gizle
+  // 6. Güvenlik hızlı giriş ekranı: Plaka öncelikli akıllı dinamik form (AJAX)
+  const plateLookupInput = document.getElementById('securityPlateInput');
+  const visitorFieldsGroup = document.getElementById('visitorFieldsGroup');
+  const aptSelect = document.getElementById('securityAptSelect');
+  const visitorNameInput = document.getElementById('securityVisitorNameInput');
+  const residentAlert = document.getElementById('residentVehicleAlert');
+  const residentMeta = document.getElementById('residentVehicleMeta');
+  const residentNote = document.getElementById('residentVehicleNote');
+  const unregisteredHint = document.getElementById('unregisteredPlateHint');
+  const plateInitialHint = document.getElementById('plateInitialHint');
+  const pedestrianOnlyHint = document.getElementById('pedestrianOnlyHint');
+  const pedestrianResidentMatch = document.getElementById('pedestrianResidentMatch');
+  const pedestrianResidentList = document.getElementById('pedestrianResidentList');
+  const submitBtn = document.getElementById('securityEntrySubmitBtn');
+  const submitLabel = document.getElementById('securityEntrySubmitLabel');
+
+  if (plateLookupInput && visitorFieldsGroup && submitBtn) {
+    const form = plateLookupInput.closest('form');
+    const lookupUrl = plateLookupInput.getAttribute('data-lookup-url');
+    const entryRadios = form ? form.querySelectorAll('input[name="entry_type"]') : [];
+    let lookupTimer = null;
+    let requestSeq = 0;
+    let autoFilledFromResident = false;
+
+    const setVisitorFieldsVisible = (visible) => {
+      visitorFieldsGroup.classList.toggle('d-none', !visible);
+      if (visitorNameInput) visitorNameInput.required = visible;
+      if (aptSelect) aptSelect.required = visible;
+    };
+
+    const clearAutoFilledVisitor = () => {
+      if (!autoFilledFromResident) return;
+      if (visitorNameInput) visitorNameInput.value = '';
+      if (aptSelect) aptSelect.value = '';
+      autoFilledFromResident = false;
+    };
+
+    const hidePedestrianMatch = () => {
+      if (pedestrianResidentMatch) pedestrianResidentMatch.classList.add('d-none');
+      if (pedestrianResidentList) pedestrianResidentList.textContent = '';
+    };
+
+    const setInitialVehicleState = () => {
+      clearAutoFilledVisitor();
+      hidePedestrianMatch();
+      if (residentAlert) residentAlert.classList.add('d-none');
+      if (unregisteredHint) unregisteredHint.classList.add('d-none');
+      if (pedestrianOnlyHint) pedestrianOnlyHint.classList.add('d-none');
+      if (plateInitialHint) plateInitialHint.classList.remove('d-none');
+      setVisitorFieldsVisible(false);
+      submitBtn.disabled = true;
+      if (submitLabel) submitLabel.textContent = 'Plaka Girin';
+    };
+
+    const setPedestrianState = () => {
+      clearAutoFilledVisitor();
+      if (residentAlert) residentAlert.classList.add('d-none');
+      if (unregisteredHint) unregisteredHint.classList.add('d-none');
+      if (plateInitialHint) plateInitialHint.classList.add('d-none');
+      if (pedestrianOnlyHint) pedestrianOnlyHint.classList.remove('d-none');
+      setVisitorFieldsVisible(true);
+      submitBtn.disabled = false;
+      if (submitLabel) submitLabel.textContent = 'Yaya Girişi Oluştur';
+    };
+
+    const setMatchedResidentState = (data) => {
+      hidePedestrianMatch();
+      if (plateInitialHint) plateInitialHint.classList.add('d-none');
+      if (unregisteredHint) unregisteredHint.classList.add('d-none');
+      if (pedestrianOnlyHint) pedestrianOnlyHint.classList.add('d-none');
+      if (residentAlert) residentAlert.classList.remove('d-none');
+      if (residentMeta) {
+        residentMeta.textContent = `${data.resident_name}${data.apartment_label ? ' · ' + data.apartment_label : ''}`;
+      }
+      if (residentNote) {
+        residentNote.textContent = data.vehicle_note || '';
+      }
+      // Kayıtlı sakinlerde isim/daire alanları gizli kalır, değerler arka planda set edilir
+      setVisitorFieldsVisible(false);
+      if (aptSelect && data.apartment_id) aptSelect.value = String(data.apartment_id);
+      if (visitorNameInput) visitorNameInput.value = data.resident_name || '';
+      autoFilledFromResident = true;
+      submitBtn.disabled = false;
+      if (submitLabel) submitLabel.textContent = 'Sakin Girişini Kaydet';
+    };
+
+    const setUnregisteredVehicleState = () => {
+      clearAutoFilledVisitor();
+      hidePedestrianMatch();
+      if (plateInitialHint) plateInitialHint.classList.add('d-none');
+      if (residentAlert) residentAlert.classList.add('d-none');
+      if (pedestrianOnlyHint) pedestrianOnlyHint.classList.add('d-none');
+      if (unregisteredHint) unregisteredHint.classList.remove('d-none');
+      setVisitorFieldsVisible(true);
+      submitBtn.disabled = false;
+      if (submitLabel) submitLabel.textContent = 'Ziyaretçi Araç Girişi Oluştur';
+    };
+
+    const runPlateLookup = () => {
+      const checked = form ? form.querySelector('input[name="entry_type"]:checked') : null;
+      if (checked && checked.value !== 'Araç') {
+        setPedestrianState();
+        return;
+      }
+
+      const normalized = plateLookupInput.value.replace(/\s+/g, '').toUpperCase();
+      if (normalized.length < 4 || !lookupUrl) {
+        setInitialVehicleState();
+        return;
+      }
+
+      const mySeq = ++requestSeq;
+      clearTimeout(lookupTimer);
+      lookupTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`${lookupUrl}?plaka=${encodeURIComponent(normalized)}`, {
+            headers: { 'Accept': 'application/json' },
+          });
+          if (!res.ok || mySeq !== requestSeq) return;
+          const data = await res.json();
+          if (data.found) {
+            setMatchedResidentState(data);
+          } else {
+            setUnregisteredVehicleState();
+          }
+        } catch (_err) {
+          setUnregisteredVehicleState();
+        }
+      }, 200);
+    };
+
+    plateLookupInput.addEventListener('input', runPlateLookup);
+    entryRadios.forEach((r) => {
+      r.addEventListener('change', () => {
+        if (r.checked && r.value === 'Yaya') {
+          setPedestrianState();
+        } else if (r.checked && r.value === 'Araç') {
+          runPlateLookup();
+        }
+      });
+    });
+
+    // Yaya girişinde ad-soyad yazarken kayıtlı site sakini doğrulaması (AJAX)
+    if (visitorNameInput && pedestrianResidentMatch) {
+      const residentLookupUrl = visitorNameInput.getAttribute('data-resident-lookup-url');
+      let nameTimer = null;
+      let nameSeq = 0;
+
+      visitorNameInput.addEventListener('input', () => {
+        const checked = form ? form.querySelector('input[name="entry_type"]:checked') : null;
+        if (!checked || checked.value !== 'Yaya' || !residentLookupUrl) {
+          hidePedestrianMatch();
+          return;
+        }
+        const term = visitorNameInput.value.trim();
+        if (term.length < 3) {
+          hidePedestrianMatch();
+          return;
+        }
+        const mySeq = ++nameSeq;
+        clearTimeout(nameTimer);
+        nameTimer = setTimeout(async () => {
+          try {
+            const res = await fetch(`${residentLookupUrl}?ad=${encodeURIComponent(term)}`, {
+              headers: { 'Accept': 'application/json' },
+            });
+            if (!res.ok || mySeq !== nameSeq) return;
+            const data = await res.json();
+            if (data.matches && data.matches.length > 0) {
+              pedestrianResidentMatch.classList.remove('d-none');
+              if (pedestrianResidentList) {
+                pedestrianResidentList.textContent = data.matches
+                  .map((m) => `${m.resident_name} (${m.apartment_label})`)
+                  .join(' · ');
+              }
+            } else {
+              hidePedestrianMatch();
+            }
+          } catch (_err) {
+            hidePedestrianMatch();
+          }
+        }, 220);
+      });
+    }
+
+    // İlk yükleme durumu
+    runPlateLookup();
+  }
+
+  // 7. Flash mesajlarını 6 saniye sonra yumuşakça gizle
   setTimeout(() => {
     document.querySelectorAll('.alert.auto-dismiss').forEach((el) => {
       const bsAlert = window.bootstrap ? window.bootstrap.Alert.getOrCreateInstance(el) : null;

@@ -205,14 +205,25 @@
                 <span class="badge-pill badge-inactive">Pasif</span>
               {% endif %}
             </td>
-            <td class="text-end">
+            <td class="text-end text-nowrap">
               {% if u.id != current_user.id %}
-                <form method="post" action="{{ url_for('admin.toggle_user_active', user_id=u.id) }}" class="d-inline">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="btn btn-sm {% if u.is_active %}btn-outline-danger{% else %}btn-emerald{% endif %}">
-                    {{ "Pasife Al" if u.is_active else "Aktifleştir" }}
-                  </button>
-                </form>
+                <div class="d-inline-flex gap-1">
+                  <form method="post" action="{{ url_for('admin.toggle_user_active', user_id=u.id) }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm {% if u.is_active %}btn-outline-warning{% else %}btn-emerald{% endif %}">
+                      {{ "Pasife Al" if u.is_active else "Aktifleştir" }}
+                    </button>
+                  </form>
+                  {% if u.role == 'Sakin' %}
+                    <form method="post" action="{{ url_for('admin.delete_resident', user_id=u.id) }}" class="d-inline"
+                          onsubmit="return confirm('{{ u.first_name }} {{ u.last_name }} adlı site sakinini kalıcı olarak silmek istediğinize emin misiniz? Sakine ait tüm araç plakaları silinecek ve bağlı dairesi tekrar Boş durumuna alınacaktır.');">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="bi bi-trash"></i> Sil
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
               {% else %}
                 <span class="small text-muted">Siz</span>
               {% endif %}

@@ -73,7 +73,7 @@
               {% endif %}
             </td>
             <td>
-              {% set reason_icons = {'Misafir': 'bi-people-fill', 'Kurye': 'bi-box-seam-fill', 'Servis': 'bi-tools'} %}
+              {% set reason_icons = {'Misafir': 'bi-people-fill', 'Kurye': 'bi-box-seam-fill', 'Servis': 'bi-tools', 'Site Sakini': 'bi-house-check-fill'} %}
               <div class="fw-semibold">
                 <i class="bi {{ reason_icons.get(log.visit_reason, 'bi-person-fill') }} text-secondary me-1"></i>
                 {{ 'Kargo/Kurye' if log.visit_reason == 'Kurye' else log.visit_reason }}

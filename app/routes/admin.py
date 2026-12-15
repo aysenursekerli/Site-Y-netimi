@@ -9,7 +9,7 @@ from app.config import (
     ROLE_SECURITY,
     ROLE_STAFF,
 )
-from app.db import execute, insert_returning_id, now_str, query_all, query_one, sync_overdue_dues
+from app.db import execute, get_db, insert_returning_id, normalize_plate, now_str, query_all, query_one, sync_overdue_dues
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -325,12 +325,12 @@ def tickets():
     tickets_list = query_all(
         f"""
         SELECT t.*, a.block_name, a.floor, a.door_no,
-               r.first_name || ' ' || r.last_name AS resident_name,
-               r.phone AS resident_phone,
+               COALESCE(r.first_name || ' ' || r.last_name, 'Eski Sakin') AS resident_name,
+               COALESCE(r.phone, '') AS resident_phone,
                s.first_name || ' ' || s.last_name AS staff_name
         FROM tickets t
         JOIN apartments a ON a.id = t.apartment_id
-        JOIN users r ON r.id = t.resident_id
+        LEFT JOIN users r ON r.id = t.resident_id
         LEFT JOIN users s ON s.id = t.assigned_staff_id
         WHERE {where_sql}
         ORDER BY
@@ -500,9 +500,10 @@ def security_logs():
     params = []
 
     if search_q:
-        # Gizlilik: ziyaretçi adı ile arama yapılmaz, yalnızca plaka aranır
-        where_clauses.append("LOWER(COALESCE(v.plate_number, '')) LIKE LOWER(?)")
-        params.append(f"%{search_q}%")
+        # Gizlilik: ziyaretçi adı ile arama yapılmaz, yalnızca plaka (boşluksuz normalize) aranır
+        norm_q = normalize_plate(search_q)
+        where_clauses.append("REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '') LIKE ?")
+        params.append(f"%{norm_q}%")
 
     if date_filter:
         where_clauses.append(
@@ -580,9 +581,15 @@ def users_apartments():
         """
     )
 
-    # Plakalar Güvenlik Panelinden tanımlanır; burada yalnızca salt okunur gösterilir
+    # Plakalar Güvenlik Panelinden tanımlanır; burada yalnızca salt okunur gösterilir (3NF resident_plates -> users)
     vehicles = query_all(
-        "SELECT apartment_id, plate_number FROM resident_vehicles ORDER BY plate_number ASC"
+        """
+        SELECT u.apartment_id, rp.plate_number
+        FROM resident_plates rp
+        JOIN users u ON u.id = rp.user_id
+        WHERE u.apartment_id IS NOT NULL
+        ORDER BY rp.plate_number ASC
+        """
     )
     plates_by_apt = {}
     for v in vehicles:
@@ -716,4 +723,58 @@ def toggle_user_active(user_id):
     new_state = not bool(user.is_active)
     execute("UPDATE users SET is_active = ? WHERE id = ?", (new_state, user_id))
     flash("Kullanıcı hesabı aktifleştirildi." if new_state else "Kullanıcı hesabı pasife alındı.", "info")
+    return redirect(url_for("admin.users_apartments"))
+
+
+@bp.route("/kullanicilar/<int:user_id>/sil", methods=["POST"])
+@roles_required(ROLE_ADMIN)
+def delete_resident(user_id):
+    """Site sakinini güvenli transaction ile siler: plakalarını temizler, geçmiş kayıtları korur, daireyi Boş yapar."""
+    if user_id == g.user.id:
+        flash("Kendi yönetici hesabınızı silemezsiniz.", "warning")
+        return redirect(url_for("admin.users_apartments"))
+
+    user = query_one(
+        "SELECT id, first_name, last_name, role, apartment_id FROM users WHERE id = ?",
+        (user_id,),
+    )
+    if user is None:
+        flash("Kullanıcı bulunamadı.", "danger")
+        return redirect(url_for("admin.users_apartments"))
+
+    if user.role != ROLE_RESIDENT:
+        flash("Bu işlem yalnızca Site Sakini hesapları için kullanılabilir.", "warning")
+        return redirect(url_for("admin.users_apartments"))
+
+    db = get_db()
+    try:
+        # 1. Sakine ait tüm plakaları temizle
+        execute("DELETE FROM resident_plates WHERE user_id = ?", (user_id,), commit=False)
+        # 2. Geçmiş arıza ve ziyaretçi kayıtlarını FK hatası olmadan koru
+        execute("UPDATE tickets SET resident_id = NULL WHERE resident_id = ?", (user_id,), commit=False)
+        execute("UPDATE visitor_logs SET created_by = NULL WHERE created_by = ?", (user_id,), commit=False)
+        # 3. Kullanıcıyı sil
+        execute("DELETE FROM users WHERE id = ?", (user_id,), commit=False)
+        # 4. Bağlı daireyi kesinlikle silme; başka sakin kalmadıysa 'Boş' durumuna döndür
+        if user.apartment_id is not None:
+            remaining = query_one(
+                "SELECT COUNT(*) AS cnt FROM users WHERE apartment_id = ? AND role = ?",
+                (user.apartment_id, ROLE_RESIDENT),
+            )
+            if remaining is None or remaining.cnt == 0:
+                execute(
+                    "UPDATE apartments SET is_occupied = 0 WHERE id = ?",
+                    (user.apartment_id,),
+                    commit=False,
+                )
+        db.commit()
+    except Exception:
+        db.rollback()
+        flash("Site sakini silinirken beklenmeyen bir hata oluştu; işlem geri alındı.", "danger")
+        return redirect(url_for("admin.users_apartments"))
+
+    flash(
+        f"{user.first_name} {user.last_name} silindi, araç plakaları temizlendi ve daire durumu güncellendi.",
+        "success",
+    )
     return redirect(url_for("admin.users_apartments"))

@@ -167,4 +167,32 @@
     </div>
   </div>
 </div>
+
+{# ---------- KAYITLI ARAÇLARIM KARTI (SALT OKUNUR) ---------- #}
+<div class="surface-card p-3 p-md-4 mt-3">
+  <div class="d-flex align-items-center justify-content-between mb-3">
+    <h2 class="h6 fw-bold mb-0"><i class="bi bi-car-front-fill text-success me-2"></i>Kayıtlı Araçlarım</h2>
+    <span class="badge-pill badge-neutral">{{ my_plates|length }} Araç</span>
+  </div>
+
+  {% if my_plates %}
+    <div class="row g-2">
+      {% for vp in my_plates %}
+        <div class="col-12 col-sm-6 col-lg-4">
+          <div class="p-3 rounded-3 border bg-light d-flex align-items-center justify-content-between gap-2">
+            <div>
+              <div class="mb-1"><span class="plate-tag"><span>{{ vp.plate_number }}</span></span></div>
+              {% if vp.vehicle_note %}
+                <div class="small text-muted">{{ vp.vehicle_note }}</div>
+              {% endif %}
+            </div>
+            <span class="badge-pill badge-paid"><i class="bi bi-patch-check-fill"></i> Kayıtlı</span>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted small mb-0">Üzerinize kayıtlı araç plakası bulunmamaktadır.</p>
+  {% endif %}
+</div>
 {% endblock %}

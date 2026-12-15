@@ -342,17 +342,139 @@ class SiteYonetimTestCase(unittest.TestCase):
         html_search = self.client.get("/admin/guvenlik-loglari?arama=Emre").data.decode("utf-8")
         self.assertIn("güvenlik kaydı bulunamadı", html_search)
         html_plate = self.client.get("/admin/guvenlik-loglari?arama=34 KRC").data.decode("utf-8")
-        self.assertIn("34 KRC 452", html_plate)
+        self.assertIn("34KRC452", html_plate)
 
     def test_resident_vehicle_plates_read_only_on_admin(self):
-        from app.db import execute
-
-        with self.app.app_context():
-            execute("INSERT INTO resident_vehicles (apartment_id, plate_number) VALUES (1, '34 SKN 001')")
         self.login("admin", "Admin123!")
         html = self.client.get("/admin/kullanicilar-daireler").data.decode("utf-8")
-        self.assertIn("34 SKN 001", html)
+        # Seed'den gelen sakin1 plakası salt okunur görünmeli, ekleme input'u olmamalı
+        self.assertIn("34AYSE01", html)
         self.assertNotIn('name="plate_number"', html)
+
+    def test_security_multiple_plates_normalization_and_unique(self):
+        self.login("guvenlik", "Guvenlik123!")
+        sec_page = self.client.get("/guvenlik/")
+        token = extract_csrf(sec_page.data)
+        sakin2 = self._db("SELECT id FROM users WHERE username = 'sakin2'")
+
+        # Boşluklu ve küçük harfli plaka -> büyük harf + boşluksuz kaydedilmeli
+        res1 = self.client.post(
+            "/guvenlik/plakalar/ekle",
+            data={"csrf_token": token, "user_id": sakin2.id, "plate_number": "34 abc 12", "vehicle_note": "Siyah Sedan"},
+            follow_redirects=True,
+        )
+        self.assertEqual(res1.status_code, 200)
+        self.assertIn("34ABC12", res1.data.decode("utf-8"))
+        saved = self._db("SELECT plate_number, user_id FROM resident_plates WHERE plate_number = '34ABC12'")
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved.user_id, sakin2.id)
+
+        # Aynı sakine ikinci plaka (1:N çoklu plaka)
+        res2 = self.client.post(
+            "/guvenlik/plakalar/ekle",
+            data={"csrf_token": token, "user_id": sakin2.id, "plate_number": "06 xyz 99"},
+            follow_redirects=True,
+        )
+        self.assertIn("06XYZ99", res2.data.decode("utf-8"))
+        cnt = self._db("SELECT COUNT(*) AS c FROM resident_plates WHERE user_id = ?", (sakin2.id,)).c
+        self.assertEqual(cnt, 2)
+
+        # Mükerrer plaka engellenmeli
+        res_dup = self.client.post(
+            "/guvenlik/plakalar/ekle",
+            data={"csrf_token": token, "user_id": sakin2.id, "plate_number": "34 aBc 12"},
+            follow_redirects=True,
+        )
+        self.assertIn("zaten", res_dup.data.decode("utf-8"))
+
+    def test_security_plate_auto_recognition_and_badge(self):
+        self.login("guvenlik", "Guvenlik123!")
+        # Kayıtlı sakin aracı sorgulama (boşluklu + küçük harf ile)
+        resp = self.client.get("/guvenlik/plaka-sorgula?plaka=34%20ayse%2001")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertTrue(payload["found"])
+        self.assertEqual(payload["plate_number"], "34AYSE01")
+        self.assertEqual(payload["resident_name"], "Ayşe Demir")
+        self.assertEqual(payload["apartment_id"], 1)
+
+        # Kayıtsız plaka
+        resp_miss = self.client.get("/guvenlik/plaka-sorgula?plaka=35ZZZ999")
+        self.assertFalse(resp_miss.get_json()["found"])
+
+        # Yaya girişinde sakin isim doğrulama (Türkçe harf duyarsız)
+        res_name = self.client.get("/guvenlik/sakin-sorgula?ad=ayşe")
+        self.assertEqual(res_name.status_code, 200)
+        matches = res_name.get_json()["matches"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["resident_name"], "Ayşe Demir")
+        self.assertEqual(self.client.get("/guvenlik/sakin-sorgula?ad=YabancıKişi").get_json()["matches"], [])
+
+        # Giriş kaydı oluşturulduğunda listede 'Kayıtlı Sakin Aracı' rozeti görünmeli
+        token = extract_csrf(self.client.get("/guvenlik/").data)
+        res_entry = self.client.post(
+            "/guvenlik/giris",
+            data={
+                "csrf_token": token,
+                "entry_type": "Araç",
+                "plate_number": "34 ayse 01",
+                "visitor_name": "",
+                "apartment_id": "",
+                "visit_reason": "Misafir",
+            },
+            follow_redirects=True,
+        )
+        html = res_entry.data.decode("utf-8")
+        self.assertEqual(res_entry.status_code, 200)
+        self.assertIn("Kayıtlı Sakin Aracı", html)
+        self.assertIn("34AYSE01", html)
+
+    def test_resident_registered_vehicles_card(self):
+        # sakin1: 2 kayıtlı plaka görmeli
+        self.login("sakin1", "Sakin123!")
+        html1 = self.client.get("/sakin/").data.decode("utf-8")
+        self.assertIn("Kayıtlı Araçlarım", html1)
+        self.assertIn("34AYSE01", html1)
+        self.assertIn("34DMR02", html1)
+        self.logout()
+
+        # sakin2: kayıtlı plakası yok -> boş bilgi mesajı görünmeli
+        self.login("sakin2", "Sakin123!")
+        html2 = self.client.get("/sakin/").data.decode("utf-8")
+        self.assertIn("Kayıtlı Araçlarım", html2)
+        self.assertIn("Üzerinize kayıtlı araç plakası bulunmamaktadır.", html2)
+        self.logout()
+
+    def test_safe_resident_deletion_transaction(self):
+        self.login("admin", "Admin123!")
+        sakin1 = self._db("SELECT id, apartment_id FROM users WHERE username = 'sakin1'")
+        apt_id = sakin1.apartment_id
+        tickets_before = self._db("SELECT COUNT(*) AS c FROM tickets WHERE apartment_id = ?", (apt_id,)).c
+        dues_before = self._db("SELECT COUNT(*) AS c FROM dues WHERE apartment_id = ?", (apt_id,)).c
+
+        token = self._admin_csrf("/admin/kullanicilar-daireler")
+        res = self.client.post(
+            f"/admin/kullanicilar/{sakin1.id}/sil",
+            data={"csrf_token": token},
+            follow_redirects=True,
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("silindi", res.data.decode("utf-8"))
+
+        # 1. Kullanıcı ve plakaları silinmiş olmalı
+        self.assertIsNone(self._db("SELECT id FROM users WHERE id = ?", (sakin1.id,)))
+        self.assertEqual(self._db("SELECT COUNT(*) AS c FROM resident_plates WHERE user_id = ?", (sakin1.id,)).c, 0)
+
+        # 2. Daire silinmemeli ve 'Boş' (is_occupied=0) durumuna dönmeli
+        apt = self._db("SELECT id, is_occupied FROM apartments WHERE id = ?", (apt_id,))
+        self.assertIsNotNone(apt)
+        self.assertFalse(bool(apt.is_occupied))
+
+        # 3. Geçmiş aidat ve arıza kayıtları FK hatası olmadan korunmalı
+        self.assertEqual(self._db("SELECT COUNT(*) AS c FROM dues WHERE apartment_id = ?", (apt_id,)).c, dues_before)
+        self.assertEqual(self._db("SELECT COUNT(*) AS c FROM tickets WHERE apartment_id = ?", (apt_id,)).c, tickets_before)
+        tickets_html = self.client.get("/admin/arizalar").data.decode("utf-8")
+        self.assertIn("Eski Sakin", tickets_html)
 
 
 if __name__ == "__main__":
