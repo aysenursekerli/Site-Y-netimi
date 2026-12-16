@@ -1,5 +1,5 @@
 import sqlite3
-from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, session, url_for
 
 from app.auth_utils import roles_required
 from app.config import ENTRY_TYPES, ROLE_RESIDENT, ROLE_SECURITY, VISIT_REASONS
@@ -16,20 +16,27 @@ from app.db import (
 bp = Blueprint("security", __name__, url_prefix="/guvenlik")
 
 
+def _site_id():
+    return session.get("site_id") or g.user.site_id
+
+
 @bp.route("/")
 @roles_required(ROLE_SECURITY)
 def dashboard():
+    sid = _site_id()
     search_q = request.args.get("arama", "").strip()
 
     apartments = query_all(
         """
         SELECT a.*,
                (SELECT u.first_name || ' ' || u.last_name FROM users u
-                WHERE u.apartment_id = a.id AND u.role = 'Sakin' AND u.is_active = 1
+                WHERE u.apartment_id = a.id AND u.site_id = a.site_id AND u.role = 'Sakin' AND u.is_active = 1
                 LIMIT 1) AS resident_name
         FROM apartments a
+        WHERE a.site_id = ?
         ORDER BY a.block_name ASC, CAST(a.door_no AS INTEGER) ASC
-        """
+        """,
+        (sid,),
     )
 
     residents = query_all(
@@ -37,10 +44,10 @@ def dashboard():
         SELECT u.id, u.first_name, u.last_name, a.block_name, a.door_no
         FROM users u
         LEFT JOIN apartments a ON a.id = u.apartment_id
-        WHERE u.role = ? AND u.is_active = 1
+        WHERE u.site_id = ? AND u.role = ? AND u.is_active = 1
         ORDER BY a.block_name ASC, CAST(COALESCE(a.door_no, '0') AS INTEGER) ASC, u.first_name ASC
         """,
-        (ROLE_RESIDENT,),
+        (sid, ROLE_RESIDENT),
     )
 
     resident_plates = query_all(
@@ -50,8 +57,10 @@ def dashboard():
         FROM resident_plates rp
         JOIN users u ON u.id = rp.user_id
         LEFT JOIN apartments a ON a.id = u.apartment_id
+        WHERE rp.site_id = ?
         ORDER BY rp.created_at DESC, rp.plate_number ASC
-        """
+        """,
+        (sid,),
     )
 
     expected_guests = query_all(
@@ -63,14 +72,16 @@ def dashboard():
         JOIN apartments a ON a.id = v.apartment_id
         LEFT JOIN users u ON u.id = v.created_by
         LEFT JOIN resident_plates rp
-               ON rp.plate_number = REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '')
-        WHERE v.status = 'Bekleniyor' AND v.is_pre_announced = 1
+               ON rp.site_id = v.site_id
+              AND rp.plate_number = REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '')
+        WHERE v.site_id = ? AND v.status = 'Bekleniyor' AND v.is_pre_announced = 1
         ORDER BY v.created_at DESC
-        """
+        """,
+        (sid,),
     )
 
-    active_where = "v.status = 'İçeride'"
-    active_params = []
+    active_where = "v.site_id = ? AND v.status = 'İçeride'"
+    active_params = [sid]
     if search_q:
         like_term = f"%{search_q}%"
         like_plate = f"%{normalize_plate(search_q)}%"
@@ -91,7 +102,8 @@ def dashboard():
         FROM visitor_logs v
         JOIN apartments a ON a.id = v.apartment_id
         LEFT JOIN resident_plates rp
-               ON rp.plate_number = REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '')
+               ON rp.site_id = v.site_id
+              AND rp.plate_number = REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '')
         WHERE {active_where}
         ORDER BY v.entry_time DESC
         """,
@@ -105,13 +117,14 @@ def dashboard():
         FROM visitor_logs v
         JOIN apartments a ON a.id = v.apartment_id
         LEFT JOIN resident_plates rp
-               ON rp.plate_number = REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '')
-        WHERE v.status = 'Çıkış Yaptı'
+               ON rp.site_id = v.site_id
+              AND rp.plate_number = REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '')
+        WHERE v.site_id = ? AND v.status = 'Çıkış Yaptı'
           AND SUBSTR(COALESCE(v.exit_time, v.created_at), 1, 10) = ?
         ORDER BY v.exit_time DESC
         LIMIT 15
         """,
-        (today_str(),),
+        (sid, today_str()),
     )
 
     counts = query_one(
@@ -121,7 +134,9 @@ def dashboard():
             COUNT(CASE WHEN status = 'İçeride' AND entry_type = 'Araç' THEN 1 END) AS vehicles_inside,
             COUNT(CASE WHEN status = 'Bekleniyor' AND is_pre_announced = 1 THEN 1 END) AS expected_total
         FROM visitor_logs
-        """
+        WHERE site_id = ?
+        """,
+        (sid,),
     )
 
     return render_template(
@@ -140,7 +155,8 @@ def dashboard():
 @bp.route("/plaka-sorgula")
 @roles_required(ROLE_SECURITY)
 def lookup_plate():
-    """Girilen plakayı temizleyerek kayıtlı sakin aracı olup olmadığını JSON olarak döndürür."""
+    """Girilen plakayı temizleyerek yalnızca mevcut sitede kayıtlı sakin aracı olup olmadığını döndürür."""
+    sid = _site_id()
     raw_plate = request.args.get("plaka", "")
     plate = normalize_plate(raw_plate)
     if len(plate) < 4:
@@ -154,9 +170,9 @@ def lookup_plate():
         FROM resident_plates rp
         JOIN users u ON u.id = rp.user_id
         LEFT JOIN apartments a ON a.id = u.apartment_id
-        WHERE rp.plate_number = ? AND u.is_active = 1
+        WHERE rp.site_id = ? AND rp.plate_number = ? AND u.is_active = 1
         """,
-        (plate,),
+        (sid, plate),
     )
     if match is None:
         return jsonify({"found": False, "plate_number": plate})
@@ -181,7 +197,8 @@ def _tr_lower(text: str) -> str:
 @bp.route("/sakin-sorgula")
 @roles_required(ROLE_SECURITY)
 def lookup_resident():
-    """Yaya girişinde yazılan ad-soyada göre kayıtlı site sakini doğrulaması yapar (yalnızca ad + daire döner)."""
+    """Yaya girişinde yazılan ad-soyada göre yalnızca mevcut sitedeki sakinleri doğrular."""
+    sid = _site_id()
     raw_q = request.args.get("ad", "").strip()
     if len(raw_q) < 3:
         return jsonify({"matches": []})
@@ -193,10 +210,10 @@ def lookup_resident():
                a.block_name, a.door_no
         FROM users u
         LEFT JOIN apartments a ON a.id = u.apartment_id
-        WHERE u.role = ? AND u.is_active = 1
+        WHERE u.site_id = ? AND u.role = ? AND u.is_active = 1
         ORDER BY u.first_name ASC, u.last_name ASC
         """,
-        (ROLE_RESIDENT,),
+        (sid, ROLE_RESIDENT),
     )
 
     matches = []
@@ -213,6 +230,7 @@ def lookup_resident():
 @bp.route("/plakalar/ekle", methods=["POST"])
 @roles_required(ROLE_SECURITY)
 def add_resident_plate():
+    sid = _site_id()
     user_id_raw = request.form.get("user_id", "").strip()
     plate_raw = request.form.get("plate_number", "").strip()
     vehicle_note = request.form.get("vehicle_note", "").strip() or None
@@ -228,11 +246,11 @@ def add_resident_plate():
         return redirect(url_for("security.dashboard"))
 
     resident = query_one(
-        "SELECT id, first_name, last_name FROM users WHERE id = ? AND role = ? AND is_active = 1",
-        (int(user_id_raw), ROLE_RESIDENT),
+        "SELECT id, first_name, last_name FROM users WHERE id = ? AND site_id = ? AND role = ? AND is_active = 1",
+        (int(user_id_raw), sid, ROLE_RESIDENT),
     )
     if resident is None:
-        flash("Seçilen site sakini bulunamadı.", "danger")
+        flash("Seçilen site sakini bu sitede bulunamadı.", "danger")
         return redirect(url_for("security.dashboard"))
 
     existing = query_one(
@@ -240,9 +258,9 @@ def add_resident_plate():
         SELECT rp.plate_number, u.first_name || ' ' || u.last_name AS owner_name
         FROM resident_plates rp
         JOIN users u ON u.id = rp.user_id
-        WHERE rp.plate_number = ?
+        WHERE rp.site_id = ? AND rp.plate_number = ?
         """,
-        (plate,),
+        (sid, plate),
     )
     if existing is not None:
         flash(
@@ -254,10 +272,10 @@ def add_resident_plate():
     try:
         insert_returning_id(
             """
-            INSERT INTO resident_plates (user_id, plate_number, vehicle_note, created_by, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO resident_plates (site_id, user_id, plate_number, vehicle_note, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (resident.id, plate, vehicle_note, g.user.id, now_str()),
+            (sid, resident.id, plate, vehicle_note, g.user.id, now_str()),
         )
     except Exception as exc:
         if isinstance(exc, sqlite3.IntegrityError) or "unique" in str(exc).lower():
@@ -275,12 +293,16 @@ def add_resident_plate():
 @bp.route("/plakalar/<int:plate_id>/sil", methods=["POST"])
 @roles_required(ROLE_SECURITY)
 def delete_resident_plate(plate_id):
-    row = query_one("SELECT id, plate_number FROM resident_plates WHERE id = ?", (plate_id,))
+    sid = _site_id()
+    row = query_one(
+        "SELECT id, plate_number FROM resident_plates WHERE id = ? AND site_id = ?",
+        (plate_id, sid),
+    )
     if row is None:
         flash("Silinecek plaka kaydı bulunamadı.", "warning")
         return redirect(url_for("security.dashboard"))
 
-    execute("DELETE FROM resident_plates WHERE id = ?", (plate_id,))
+    execute("DELETE FROM resident_plates WHERE id = ? AND site_id = ?", (plate_id, sid))
     flash(f"{row.plate_number} plaka kaydı kaldırıldı.", "info")
     return redirect(url_for("security.dashboard"))
 
@@ -288,6 +310,7 @@ def delete_resident_plate(plate_id):
 @bp.route("/giris", methods=["POST"])
 @roles_required(ROLE_SECURITY)
 def create_entry():
+    sid = _site_id()
     entry_type = request.form.get("entry_type", "Yaya").strip()
     visitor_name = request.form.get("visitor_name", "").strip()
     plate_number = normalize_plate(request.form.get("plate_number", "")) or None
@@ -303,7 +326,6 @@ def create_entry():
         flash("Araç girişi için lütfen plaka numarasını girin.", "danger")
         return redirect(url_for("security.dashboard"))
 
-    # Kayıtlı sakin aracı ise isim, daire ve ziyaret nedeni otomatik 'Site Sakini' olarak atanır
     is_resident_entry = False
     if entry_type == "Araç" and plate_number:
         matched = query_one(
@@ -311,9 +333,9 @@ def create_entry():
             SELECT u.first_name || ' ' || u.last_name AS resident_name, u.apartment_id
             FROM resident_plates rp
             JOIN users u ON u.id = rp.user_id
-            WHERE rp.plate_number = ? AND u.is_active = 1
+            WHERE rp.site_id = ? AND rp.plate_number = ? AND u.is_active = 1
             """,
-            (plate_number,),
+            (sid, plate_number),
         )
         if matched is not None and matched.apartment_id:
             is_resident_entry = True
@@ -325,19 +347,25 @@ def create_entry():
         flash("Ziyaretçi adı ve gidilecek daire seçimi zorunludur.", "danger")
         return redirect(url_for("security.dashboard"))
 
+    apt = query_one("SELECT id FROM apartments WHERE id = ? AND site_id = ?", (int(apartment_id_raw), sid))
+    if apt is None:
+        flash("Seçilen daire bu siteye ait değil.", "danger")
+        return redirect(url_for("security.dashboard"))
+
     insert_returning_id(
         """
         INSERT INTO visitor_logs (
-            entry_type, visitor_name, plate_number, apartment_id, visit_reason,
+            site_id, entry_type, visitor_name, plate_number, apartment_id, visit_reason,
             entry_time, exit_time, status, is_pre_announced, created_by, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, NULL, 'İçeride', 0, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'İçeride', 0, ?, ?)
         """,
         (
+            sid,
             entry_type,
             visitor_name,
             plate_number if entry_type == "Araç" else None,
-            int(apartment_id_raw),
+            apt.id,
             visit_reason,
             now_str(),
             g.user.id,
@@ -355,9 +383,10 @@ def create_entry():
 @bp.route("/on-bildirim/<int:log_id>/iceri-al", methods=["POST"])
 @roles_required(ROLE_SECURITY)
 def checkin_preannounced(log_id):
+    sid = _site_id()
     log = query_one(
-        "SELECT * FROM visitor_logs WHERE id = ? AND status = 'Bekleniyor'",
-        (log_id,),
+        "SELECT * FROM visitor_logs WHERE id = ? AND site_id = ? AND status = 'Bekleniyor'",
+        (log_id, sid),
     )
     if log is None:
         flash("Beklenen misafir kaydı bulunamadı veya zaten giriş yapmış.", "warning")
@@ -370,9 +399,9 @@ def checkin_preannounced(log_id):
         """
         UPDATE visitor_logs
         SET status = 'İçeride', entry_time = ?, plate_number = ?
-        WHERE id = ?
+        WHERE id = ? AND site_id = ?
         """,
-        (now_str(), final_plate, log_id),
+        (now_str(), final_plate, log_id, sid),
     )
     flash(f"Ön bildirimli misafir ({log.visitor_name}) içeri alındı.", "success")
     return redirect(url_for("security.dashboard"))
@@ -381,17 +410,18 @@ def checkin_preannounced(log_id):
 @bp.route("/cikis/<int:log_id>", methods=["POST"])
 @roles_required(ROLE_SECURITY)
 def mark_exit(log_id):
+    sid = _site_id()
     log = query_one(
-        "SELECT id, visitor_name FROM visitor_logs WHERE id = ? AND status = 'İçeride'",
-        (log_id,),
+        "SELECT id, visitor_name FROM visitor_logs WHERE id = ? AND site_id = ? AND status = 'İçeride'",
+        (log_id, sid),
     )
     if log is None:
         flash("Aktif giriş kaydı bulunamadı.", "warning")
         return redirect(url_for("security.dashboard"))
 
     execute(
-        "UPDATE visitor_logs SET status = 'Çıkış Yaptı', exit_time = ? WHERE id = ?",
-        (now_str(), log_id),
+        "UPDATE visitor_logs SET status = 'Çıkış Yaptı', exit_time = ? WHERE id = ? AND site_id = ?",
+        (now_str(), log_id, sid),
     )
     flash(f"{log.visitor_name} için çıkış saati kaydedildi.", "info")
     return redirect(url_for("security.dashboard"))

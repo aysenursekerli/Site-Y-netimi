@@ -149,7 +149,7 @@ class SiteYonetimTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(res.status_code, 200)
-        self.assertIn("34 DNY 777".encode("utf-8"), res.data)
+        self.assertIn("34DNY777".encode("utf-8"), res.data)
         self.logout()
 
         # Security sees guest in expected list, checks in, then marks exit
@@ -475,6 +475,83 @@ class SiteYonetimTestCase(unittest.TestCase):
         self.assertEqual(self._db("SELECT COUNT(*) AS c FROM tickets WHERE apartment_id = ?", (apt_id,)).c, tickets_before)
         tickets_html = self.client.get("/admin/arizalar").data.decode("utf-8")
         self.assertIn("Eski Sakin", tickets_html)
+
+    def test_onboarding_wizard_and_multi_tenant_isolation(self):
+        # 1. Senaryo B: site_id = NULL olan yeni yönetici giriş yaptığında doğrudan /admin/kurulum'a yönlendirilmeli
+        res = self.login("yeni.yonetici@siteyonetim.com", "Admin123!")
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(res.headers["Location"].endswith("/admin/kurulum"))
+
+        # Kurulum bitmeden diğer admin sayfalarına erişim engellenip /admin/kurulum'a yönlendirilmeli
+        for blocked_url in ("/admin/", "/admin/aidatlar", "/admin/kullanicilar-daireler"):
+            r_blk = self.client.get(blocked_url)
+            self.assertEqual(r_blk.status_code, 302)
+            self.assertTrue(r_blk.headers["Location"].endswith("/admin/kurulum"))
+
+        # 2. Kurulum sihirbazını 2 blok (4 + 3 = 7 daire) ile tamamla
+        setup_page = self.client.get("/admin/kurulum")
+        self.assertEqual(setup_page.status_code, 200)
+        token = extract_csrf(setup_page.data)
+        res_setup = self.client.post(
+            "/admin/kurulum",
+            data={
+                "csrf_token": token,
+                "site_name": "Çamlık Evleri Sitesi",
+                "block_names[]": ["A Blok", "B Blok"],
+                "door_counts[]": ["4", "3"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(res_setup.status_code, 302)
+        self.assertTrue(res_setup.headers["Location"].endswith("/admin/"))
+
+        # Site 2 veritabanında oluşmuş, 7 boş daire açılmış ve yönetici bağlanmış olmalı
+        site2 = self._db("SELECT * FROM sites WHERE name = ?", ("Çamlık Evleri Sitesi",))
+        self.assertIsNotNone(site2)
+        self.assertTrue(bool(site2.is_setup_completed))
+        self.assertEqual(self._db("SELECT COUNT(*) AS c FROM apartments WHERE site_id = ?", (site2.id,)).c, 7)
+
+        # 3. Veri izolasyonu: Site 2 yöneticisi Site 1'in (Güneşli Bahçe Sitesi) hiçbir verisini görmemeli
+        dash2 = self.client.get("/admin/").data.decode("utf-8")
+        self.assertIn("Çamlık Evleri Sitesi", dash2)
+        self.assertNotIn("Güneşli Bahçe Sitesi", dash2)
+
+        ua2 = self.client.get("/admin/kullanicilar-daireler").data.decode("utf-8")
+        self.assertIn("Kayıtlı Daireler (7)", ua2)
+        self.assertNotIn("Ayşe Demir", ua2)
+        self.assertNotIn("34AYSE01", ua2)
+
+        # 4. Site 2 yöneticisi kendi boş dairesine sakin ekleyebilmeli
+        apt_site2 = self._db("SELECT id FROM apartments WHERE site_id = ? AND block_name = 'A Blok' AND door_no = '1'", (site2.id,))
+        token2 = self._admin_csrf("/admin/kullanicilar-daireler")
+        res_add = self.client.post(
+            "/admin/kullanicilar/ekle",
+            data={
+                "csrf_token": token2,
+                "first_name": "Deniz",
+                "last_name": "Akın",
+                "username": "camlik_sakin1",
+                "email": "deniz.akin@camlik.com",
+                "phone": "0532 777 88 99",
+                "password": "Sakin123!",
+                "role": "Sakin",
+                "apartment_id": apt_site2.id,
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(res_add.status_code, 200)
+        self.assertIn("Deniz Akın", res_add.data.decode("utf-8"))
+        new_res = self._db("SELECT site_id FROM users WHERE username = 'camlik_sakin1'")
+        self.assertEqual(new_res.site_id, site2.id)
+        self.logout()
+
+        # 5. Site 1 yöneticisi (Güneşli Bahçe Sitesi) kendi verilerini eksiksiz görmeli ve Site 2'yi görmemeli
+        self.login("admin", "Admin123!")
+        ua1 = self.client.get("/admin/kullanicilar-daireler").data.decode("utf-8")
+        self.assertIn("Güneşli Bahçe Sitesi", ua1)
+        self.assertIn("Kayıtlı Daireler (20)", ua1)
+        self.assertNotIn("Deniz Akın", ua1)
+        self.assertNotIn("Çamlık Evleri Sitesi", ua1)
 
 
 if __name__ == "__main__":

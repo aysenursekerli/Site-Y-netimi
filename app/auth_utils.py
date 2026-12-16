@@ -17,7 +17,17 @@ ROLE_HOME_ENDPOINTS = {
 }
 
 
-def get_role_home_url(role: str) -> str:
+def needs_site_setup(user) -> bool:
+    if user is None:
+        return False
+    if user.role == ROLE_ADMIN:
+        return user.site_id is None or not bool(user.site_setup_completed)
+    return False
+
+
+def get_role_home_url(role: str, user=None) -> str:
+    if user is not None and needs_site_setup(user):
+        return url_for("admin.setup")
     endpoint = ROLE_HOME_ENDPOINTS.get(role, "auth.login")
     return url_for(endpoint)
 
@@ -26,15 +36,19 @@ def load_logged_in_user():
     user_id = session.get("user_id")
     if not user_id:
         g.user = None
+        g.site_id = None
         return
 
     user = query_one(
         """
-        SELECT u.id, u.first_name, u.last_name, u.username, u.email, u.phone,
+        SELECT u.id, u.site_id, u.first_name, u.last_name, u.username, u.email, u.phone,
                u.role, u.apartment_id, u.is_active,
-               a.block_name, a.floor, a.door_no
+               a.block_name, a.floor, a.door_no,
+               s.name AS site_name,
+               COALESCE(s.is_setup_completed, 0) AS site_setup_completed
         FROM users u
         LEFT JOIN apartments a ON a.id = u.apartment_id
+        LEFT JOIN sites s ON s.id = u.site_id
         WHERE u.id = ? AND u.is_active = 1
         """,
         (user_id,),
@@ -42,8 +56,22 @@ def load_logged_in_user():
     if user is None:
         session.clear()
         g.user = None
+        g.site_id = None
     else:
         g.user = user
+        session["site_id"] = user.site_id
+        g.site_id = user.site_id
+
+
+def enforce_site_setup():
+    """Kurulumu tamamlanmamış yöneticiyi yalnızca ilk kurulum sihirbazına yönlendirir."""
+    if g.user is None:
+        return None
+    if request.endpoint in (None, "static", "auth.logout", "admin.setup"):
+        return None
+    if needs_site_setup(g.user):
+        return redirect(url_for("admin.setup"))
+    return None
 
 
 def login_required(view):

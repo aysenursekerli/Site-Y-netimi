@@ -1,6 +1,6 @@
 from datetime import datetime
 from flask import Flask, g, render_template
-from app.auth_utils import get_csrf_token, get_role_home_url, load_logged_in_user, validate_csrf
+from app.auth_utils import enforce_site_setup, get_csrf_token, get_role_home_url, load_logged_in_user, validate_csrf
 from app.config import (
     ANNOUNCEMENT_PRIORITIES,
     Config,
@@ -88,8 +88,9 @@ def create_app(test_config=None):
         seed_if_empty()
         sync_overdue_dues()
 
-    # İstek öncesi kullanıcı yükleme ve CSRF doğrulama
+    # İstek öncesi kullanıcı yükleme, ilk kurulum kontrolü ve CSRF doğrulama
     app.before_request(load_logged_in_user)
+    app.before_request(enforce_site_setup)
     app.before_request(validate_csrf)
 
     # Jinja filtreleri ve global yardımcılar

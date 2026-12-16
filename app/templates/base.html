@@ -25,7 +25,7 @@
           <i class="bi bi-buildings"></i>
         </span>
         <div class="lh-1">
-          <div class="fw-bold text-dark" style="font-size:0.95rem;">SiteYönetim</div>
+          <div class="fw-bold text-dark" style="font-size:0.95rem;">{{ current_user.site_name or "SiteYönetim" }}</div>
           <small class="text-muted" style="font-size:0.72rem;">{{ role_labels.get(current_user.role, current_user.role) }}</small>
         </div>
       </a>
@@ -47,8 +47,8 @@
   {% macro sidebar_nav() %}
     <div class="d-flex align-items-center gap-2 px-2 pb-3 mb-3 border-bottom sidebar-divider">
       <span class="brand-badge"><i class="bi bi-buildings"></i></span>
-      <div>
-        <div class="fw-bold text-dark lh-sm">SiteYönetim</div>
+      <div class="overflow-hidden">
+        <div class="fw-bold text-dark lh-sm text-truncate">{{ current_user.site_name or "SiteYönetim" }}</div>
         <small class="text-muted">{{ role_labels.get(current_user.role, current_user.role) }} Paneli</small>
       </div>
     </div>

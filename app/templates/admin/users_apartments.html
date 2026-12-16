@@ -4,103 +4,64 @@
 {% block content %}
 <div class="mb-4">
   <h1 class="h4 fw-bold mb-1">Kullanıcı ve Daire Yönetimi</h1>
-  <p class="text-muted small mb-0">Yeni daire tanımlayın, site sakini ve personel hesapları oluşturarak rol/daire eşleştirin.</p>
+  <p class="text-muted small mb-0">Site sakini ve personel hesapları oluşturarak mevcut daire ve rollerle eşleştirin.</p>
 </div>
 
-<div class="row g-4 mb-4">
-  {# ---------- YENİ DAİRE EKLE ---------- #}
-  <div class="col-12 col-lg-5">
-    <div class="surface-card p-3 p-md-4 h-100">
-      <h2 class="h6 fw-bold mb-3"><i class="bi bi-building-add text-primary me-2"></i>Yeni Daire Ekle</h2>
-      <form method="post" action="{{ url_for('admin.add_apartment') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="row g-3">
-          <div class="col-12">
-            <label class="form-label small fw-semibold">Blok Adı</label>
-            <input type="text" name="block_name" class="form-control" placeholder="Örn: A Blok, B Blok, C Blok" required>
-          </div>
-          <div class="col-6">
-            <label class="form-label small fw-semibold">Kat</label>
-            <input type="number" name="floor" class="form-control" placeholder="1" required>
-          </div>
-          <div class="col-6">
-            <label class="form-label small fw-semibold">Daire No</label>
-            <input type="text" name="door_no" class="form-control" placeholder="6" required>
-          </div>
-          <div class="col-12">
-            <div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" name="is_occupied" value="1" id="aptOccupiedCheck">
-              <label class="form-check-label small fw-semibold" for="aptOccupiedCheck">Daire şu an dolu</label>
-            </div>
-          </div>
-          <div class="col-12">
-            <button type="submit" class="btn btn-navy btn-touch w-100">
-              <i class="bi bi-plus-circle"></i> Daire Ekle
-            </button>
-          </div>
-        </div>
-      </form>
+{# ---------- YENİ KULLANICI EKLE ---------- #}
+<div class="surface-card p-3 p-md-4 mb-4">
+  <h2 class="h6 fw-bold mb-3"><i class="bi bi-person-plus-fill text-success me-2"></i>Yeni Kullanıcı / Personel Oluştur</h2>
+  <form method="post" action="{{ url_for('admin.add_user') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="row g-3">
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">Ad</label>
+        <input type="text" name="first_name" class="form-control" required>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">Soyad</label>
+        <input type="text" name="last_name" class="form-control" required>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">Kullanıcı Adı</label>
+        <input type="text" name="username" class="form-control" placeholder="Örn: sakin4" required>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">E-posta</label>
+        <input type="email" name="email" class="form-control" placeholder="ornek@siteyonetim.com" required>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">Telefon</label>
+        <input type="text" name="phone" class="form-control" placeholder="0532 000 00 00">
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">Şifre (En az 6 karakter)</label>
+        <input type="password" name="password" class="form-control" minlength="6" required>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small fw-semibold">Rol</label>
+        <select name="role" id="userRoleSelect" class="form-select" required>
+          <option value="Sakin">Site Sakini</option>
+          <option value="Guvenlik">Güvenlik</option>
+          <option value="Gorevli">Apartman Görevlisi</option>
+          <option value="Admin">Yönetici</option>
+        </select>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3" id="userAptWrapper">
+        <label class="form-label small fw-semibold">Bağlı Daire</label>
+        <select name="apartment_id" class="form-select">
+          <option value="">Daire seçiniz...</option>
+          {% for apt in apartments %}
+            <option value="{{ apt.id }}">{{ apt.block_name }} · Kat {{ apt.floor }} · Daire {{ apt.door_no }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12">
+        <button type="submit" class="btn btn-emerald btn-touch w-100 w-md-auto">
+          <i class="bi bi-check2-circle"></i> Hesabı Oluştur
+        </button>
+      </div>
     </div>
-  </div>
-
-  {# ---------- YENİ KULLANICI EKLE ---------- #}
-  <div class="col-12 col-lg-7">
-    <div class="surface-card p-3 p-md-4 h-100">
-      <h2 class="h6 fw-bold mb-3"><i class="bi bi-person-plus-fill text-success me-2"></i>Yeni Kullanıcı / Personel Oluştur</h2>
-      <form method="post" action="{{ url_for('admin.add_user') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="row g-3">
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">Ad</label>
-            <input type="text" name="first_name" class="form-control" required>
-          </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">Soyad</label>
-            <input type="text" name="last_name" class="form-control" required>
-          </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">Kullanıcı Adı</label>
-            <input type="text" name="username" class="form-control" placeholder="Örn: sakin4" required>
-          </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">E-posta</label>
-            <input type="email" name="email" class="form-control" placeholder="ornek@siteyonetim.com" required>
-          </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">Telefon</label>
-            <input type="text" name="phone" class="form-control" placeholder="0532 000 00 00">
-          </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">Şifre (En az 6 karakter)</label>
-            <input type="password" name="password" class="form-control" minlength="6" required>
-          </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-semibold">Rol</label>
-            <select name="role" id="userRoleSelect" class="form-select" required>
-              <option value="Sakin">Site Sakini</option>
-              <option value="Guvenlik">Güvenlik</option>
-              <option value="Gorevli">Apartman Görevlisi</option>
-              <option value="Admin">Yönetici</option>
-            </select>
-          </div>
-          <div class="col-12 col-sm-6" id="userAptWrapper">
-            <label class="form-label small fw-semibold">Bağlı Daire</label>
-            <select name="apartment_id" class="form-select">
-              <option value="">Daire seçiniz...</option>
-              {% for apt in apartments %}
-                <option value="{{ apt.id }}">{{ apt.block_name }} · Kat {{ apt.floor }} · Daire {{ apt.door_no }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="col-12">
-            <button type="submit" class="btn btn-emerald btn-touch w-100">
-              <i class="bi bi-check2-circle"></i> Hesabı Oluştur
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
+  </form>
 </div>
 
 {# ---------- DAİRE LİSTESİ ---------- #}

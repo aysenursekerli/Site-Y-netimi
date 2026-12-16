@@ -4,10 +4,36 @@ from app.config import ROLE_ADMIN, ROLE_RESIDENT, ROLE_SECURITY, ROLE_STAFF
 from app.db import insert_returning_id, query_one
 
 
+def ensure_onboarding_admin():
+    """Henüz sitesi atanmamış (site_id=NULL) test yönetici hesabını mevcut verilere dokunmadan oluşturur."""
+    existing = query_one(
+        "SELECT id FROM users WHERE LOWER(email) = ?",
+        ("yeni.yonetici@siteyonetim.com",),
+    )
+    if existing is None:
+        insert_returning_id(
+            """
+            INSERT INTO users (site_id, first_name, last_name, username, email, password_hash, phone, role, apartment_id)
+            VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, NULL)
+            """,
+            (
+                "Yeni",
+                "Yönetici",
+                "yeniyonetici",
+                "yeni.yonetici@siteyonetim.com",
+                generate_password_hash("Admin123!"),
+                "0532 900 00 00",
+                ROLE_ADMIN,
+            ),
+        )
+
+
 def seed_if_empty():
-    """Veritabanı boşsa gerçek bir site (A & B Blok 5'er kat) örnek verilerini otomatik oluşturur."""
+    """Veritabanı boşsa ilk site (Güneşli Bahçe Sitesi, id=1) ve test için boş yöneticiyi oluşturur."""
     existing_user = query_one("SELECT id FROM users LIMIT 1")
     if existing_user is not None:
+        # Mevcut verileri koru; yalnızca yeni onboarding test yöneticisi eksikse ekle
+        ensure_onboarding_admin()
         return
 
     today = date.today()
@@ -19,7 +45,13 @@ def seed_if_empty():
     def d_offset(days=0):
         return (today + timedelta(days=days)).strftime("%Y-%m-%d")
 
-    # Rol bazlı şifre özetlerini bir kez üret (hızlı ilk kurulum ve testler için)
+    # Senaryo A — Mevcut Dolu Site (id = 1, is_setup_completed = True)
+    site_id = insert_returning_id(
+        "INSERT INTO sites (name, is_setup_completed) VALUES (?, ?)",
+        ("Güneşli Bahçe Sitesi", True),
+    )
+
+    # Rol bazlı şifre özetlerini bir kez üret
     pw_admin = generate_password_hash("Admin123!")
     pw_sakin = generate_password_hash("Sakin123!")
     pw_guvenlik = generate_password_hash("Guvenlik123!")
@@ -36,21 +68,22 @@ def seed_if_empty():
                 occupied = (block, door) not in vacant_doors
                 aid = insert_returning_id(
                     """
-                    INSERT INTO apartments (block_name, floor, door_no, is_occupied)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO apartments (site_id, block_name, floor, door_no, is_occupied)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
-                    (block, floor, door, occupied),
+                    (site_id, block, floor, door, occupied),
                 )
                 apt_ids[f"{block}-{door}"] = aid
                 door_counter += 1
 
-    def create_user(first_name, last_name, username, email, pw_hash, phone, role, apt_key=None):
+    def create_user(first_name, last_name, username, email, pw_hash, phone, role, apt_key=None, user_site_id=site_id):
         return insert_returning_id(
             """
-            INSERT INTO users (first_name, last_name, username, email, password_hash, phone, role, apartment_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (site_id, first_name, last_name, username, email, password_hash, phone, role, apartment_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                user_site_id,
                 first_name,
                 last_name,
                 username,
@@ -62,10 +95,23 @@ def seed_if_empty():
             ),
         )
 
-    # 2. Kullanıcılar
+    # 2. Kullanıcılar (Site 1)
     # 2 Yönetici (Admin)
     admin1_id = create_user("Ahmet", "Yılmaz", "admin", "admin@siteyonetim.com", pw_admin, "0532 100 00 01", ROLE_ADMIN)
     admin2_id = create_user("Selim", "Karahan", "admin2", "selim.karahan@siteyonetim.com", pw_admin, "0532 100 00 02", ROLE_ADMIN)
+
+    # Senaryo B — Henüz sitesi atanmamış (site_id = NULL) yeni yönetici
+    create_user(
+        "Yeni",
+        "Yönetici",
+        "yeniyonetici",
+        "yeni.yonetici@siteyonetim.com",
+        pw_admin,
+        "0532 900 00 00",
+        ROLE_ADMIN,
+        apt_key=None,
+        user_site_id=None,
+    )
 
     # 2 Güvenlik Görevlisi (Guvenlik)
     guvenlik1_id = create_user("Murat", "Arslan", "guvenlik", "guvenlik@siteyonetim.com", pw_guvenlik, "0536 500 00 10", ROLE_SECURITY)
@@ -101,93 +147,90 @@ def seed_if_empty():
     for fname, lname, uname, email, phone, apt_key in residents_spec:
         res_ids[uname] = create_user(fname, lname, uname, email, pw_sakin, phone, ROLE_RESIDENT, apt_key)
 
-    # 3. Sakin Araç Plakaları (3NF 1:N — birden fazla araçlı sakinler dahil; sakin2 araçsız bırakılır)
+    # 3. Sakin Araç Plakaları (Site 1)
     resident_plates_rows = [
-        (res_ids["sakin1"], "34AYSE01", "Beyaz Toyota Corolla", guvenlik1_id),
-        (res_ids["sakin1"], "34DMR02", "Gri Volkswagen Golf", guvenlik1_id),
-        (res_ids["sakin3"], "06ZYN34", "Lacivert Honda Civic", guvenlik1_id),
-        (res_ids["sakin4"], "34CNY403", "Siyah Renault Megane", guvenlik1_id),
-        (res_ids["sakin5"], "34ELF505", "Kırmızı Hyundai i20", guvenlik2_id),
-        (res_ids["sakin6"], "34BRK606", "Gümüş Skoda Octavia", guvenlik1_id),
-        (res_ids["sakin6"], "34ERD607", "Beyaz Fiat Egea", guvenlik2_id),
-        (res_ids["sakin7"], "34DRY707", "Füme Peugeot 3008", guvenlik1_id),
-        (res_ids["sakin8"], "34OGZ808", "Lacivert BMW 320i", guvenlik2_id),
-        (res_ids["sakin9"], "34SLM909", "Beyaz Opel Corsa", guvenlik1_id),
-        (res_ids["sakin10"], "34HKN202", "Siyah Volvo XC40", guvenlik1_id),
-        (res_ids["sakin10"], "34OZD203", "Gri Ford Focus", guvenlik2_id),
-        (res_ids["sakin11"], "34MRV303", "Mavi Kia Sportage", guvenlik1_id),
-        (res_ids["sakin12"], "34EMR404", "Beyaz Nissan Qashqai", guvenlik2_id),
-        (res_ids["sakin13"], "34SDA505", "Bej Citroen C4", guvenlik1_id),
-        (res_ids["sakin14"], "34KAN707", "Antrasit Audi A3", guvenlik2_id),
-        (res_ids["sakin15"], "34PNR808", "Beyaz Seat Leon", guvenlik1_id),
-        (res_ids["sakin16"], "34TLG909", "Siyah Mercedes C200", guvenlik2_id),
+        (site_id, res_ids["sakin1"], "34AYSE01", "Beyaz Toyota Corolla", guvenlik1_id),
+        (site_id, res_ids["sakin1"], "34DMR02", "Gri Volkswagen Golf", guvenlik1_id),
+        (site_id, res_ids["sakin3"], "06ZYN34", "Lacivert Honda Civic", guvenlik1_id),
+        (site_id, res_ids["sakin4"], "34CNY403", "Siyah Renault Megane", guvenlik1_id),
+        (site_id, res_ids["sakin5"], "34ELF505", "Kırmızı Hyundai i20", guvenlik2_id),
+        (site_id, res_ids["sakin6"], "34BRK606", "Gümüş Skoda Octavia", guvenlik1_id),
+        (site_id, res_ids["sakin6"], "34ERD607", "Beyaz Fiat Egea", guvenlik2_id),
+        (site_id, res_ids["sakin7"], "34DRY707", "Füme Peugeot 3008", guvenlik1_id),
+        (site_id, res_ids["sakin8"], "34OGZ808", "Lacivert BMW 320i", guvenlik2_id),
+        (site_id, res_ids["sakin9"], "34SLM909", "Beyaz Opel Corsa", guvenlik1_id),
+        (site_id, res_ids["sakin10"], "34HKN202", "Siyah Volvo XC40", guvenlik1_id),
+        (site_id, res_ids["sakin10"], "34OZD203", "Gri Ford Focus", guvenlik2_id),
+        (site_id, res_ids["sakin11"], "34MRV303", "Mavi Kia Sportage", guvenlik1_id),
+        (site_id, res_ids["sakin12"], "34EMR404", "Beyaz Nissan Qashqai", guvenlik2_id),
+        (site_id, res_ids["sakin13"], "34SDA505", "Bej Citroen C4", guvenlik1_id),
+        (site_id, res_ids["sakin14"], "34KAN707", "Antrasit Audi A3", guvenlik2_id),
+        (site_id, res_ids["sakin15"], "34PNR808", "Beyaz Seat Leon", guvenlik1_id),
+        (site_id, res_ids["sakin16"], "34TLG909", "Siyah Mercedes C200", guvenlik2_id),
     ]
     for row in resident_plates_rows:
         insert_returning_id(
             """
-            INSERT INTO resident_plates (user_id, plate_number, vehicle_note, created_by)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO resident_plates (site_id, user_id, plate_number, vehicle_note, created_by)
+            VALUES (?, ?, ?, ?, ?)
             """,
             row,
         )
 
-    # 4. Aidat Kayıtları (Son 2-3 dönem gerçekçi tahsilat / gecikme / bekleyen dağılımı)
+    # 4. Aidat Kayıtları (Site 1)
     cur_month = today.strftime("%Y-%m")
     prev_month_date = today.replace(day=1) - timedelta(days=1)
     prev_month = prev_month_date.strftime("%Y-%m")
     prev2_month = (prev_month_date.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
 
     dues_rows = [
-        # A Blok-1 (sakin1): 1 ödendi, 1 gecikmede, 1 bekliyor
-        (apt_ids["A Blok-1"], prev2_month, 1850.00, d_offset(-45), "Ödendi", dt_offset(days=-48)),
-        (apt_ids["A Blok-1"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
-        (apt_ids["A Blok-1"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        # A Blok-2 (sakin2): düzenli ödeyen
-        (apt_ids["A Blok-2"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-15)),
-        (apt_ids["A Blok-2"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-2)),
-        # Diğer dolu A Blok daireleri
-        (apt_ids["A Blok-3"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
-        (apt_ids["A Blok-3"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["A Blok-5"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-13)),
-        (apt_ids["A Blok-5"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-1)),
-        (apt_ids["A Blok-6"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-14)),
-        (apt_ids["A Blok-6"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["A Blok-7"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-11)),
-        (apt_ids["A Blok-7"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-3)),
-        (apt_ids["A Blok-8"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
-        (apt_ids["A Blok-8"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["A Blok-9"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-16)),
-        (apt_ids["A Blok-9"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-2)),
-        # B Blok dolu daireleri
-        (apt_ids["B Blok-1"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-14)),
-        (apt_ids["B Blok-1"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["B Blok-2"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
-        (apt_ids["B Blok-2"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["B Blok-3"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-15)),
-        (apt_ids["B Blok-3"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-4)),
-        (apt_ids["B Blok-4"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-12)),
-        (apt_ids["B Blok-4"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["B Blok-5"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-17)),
-        (apt_ids["B Blok-5"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-1)),
-        (apt_ids["B Blok-7"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
-        (apt_ids["B Blok-7"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
-        (apt_ids["B Blok-8"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-13)),
-        (apt_ids["B Blok-8"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-2)),
-        (apt_ids["B Blok-9"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-14)),
-        (apt_ids["B Blok-9"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["A Blok-1"], prev2_month, 1850.00, d_offset(-45), "Ödendi", dt_offset(days=-48)),
+        (site_id, apt_ids["A Blok-1"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
+        (site_id, apt_ids["A Blok-1"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["A Blok-2"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-15)),
+        (site_id, apt_ids["A Blok-2"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-2)),
+        (site_id, apt_ids["A Blok-3"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
+        (site_id, apt_ids["A Blok-3"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["A Blok-5"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-13)),
+        (site_id, apt_ids["A Blok-5"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-1)),
+        (site_id, apt_ids["A Blok-6"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-14)),
+        (site_id, apt_ids["A Blok-6"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["A Blok-7"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-11)),
+        (site_id, apt_ids["A Blok-7"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-3)),
+        (site_id, apt_ids["A Blok-8"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
+        (site_id, apt_ids["A Blok-8"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["A Blok-9"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-16)),
+        (site_id, apt_ids["A Blok-9"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-2)),
+        (site_id, apt_ids["B Blok-1"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-14)),
+        (site_id, apt_ids["B Blok-1"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["B Blok-2"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
+        (site_id, apt_ids["B Blok-2"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["B Blok-3"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-15)),
+        (site_id, apt_ids["B Blok-3"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-4)),
+        (site_id, apt_ids["B Blok-4"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-12)),
+        (site_id, apt_ids["B Blok-4"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["B Blok-5"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-17)),
+        (site_id, apt_ids["B Blok-5"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-1)),
+        (site_id, apt_ids["B Blok-7"], prev_month, 1850.00, d_offset(-12), "Gecikmede", None),
+        (site_id, apt_ids["B Blok-7"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
+        (site_id, apt_ids["B Blok-8"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-13)),
+        (site_id, apt_ids["B Blok-8"], cur_month, 2100.00, d_offset(12), "Ödendi", dt_offset(days=-2)),
+        (site_id, apt_ids["B Blok-9"], prev_month, 1850.00, d_offset(-12), "Ödendi", dt_offset(days=-14)),
+        (site_id, apt_ids["B Blok-9"], cur_month, 2100.00, d_offset(12), "Bekliyor", None),
     ]
     for row in dues_rows:
         insert_returning_id(
             """
-            INSERT INTO dues (apartment_id, period, amount, due_date, status, paid_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO dues (site_id, apartment_id, period, amount, due_date, status, paid_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             row,
         )
 
-    # 5. Duyurular
+    # 5. Duyurular (Site 1)
     announcements_rows = [
         (
+            site_id,
             "Asansör Periyodik Bakım Çalışması",
             "A Blok ve B Blok asansörlerinde yarın saat 10:00 - 13:00 arasında yıllık güvenlik ve halat bakımı yapılacaktır. Bakım süresince merdivenleri kullanmanızı rica ederiz.",
             "Acil",
@@ -196,6 +239,7 @@ def seed_if_empty():
             admin1_id,
         ),
         (
+            site_id,
             "Yeni Dönem Aidat Ödemeleri Hakkında",
             "Bu ayın aidat ödemeleri için son tarih ayın 20'sidir. Ödemelerinizi site yönetimi IBAN hesabına daire ve blok bilgisini açıklama kısmına yazarak gerçekleştirebilirsiniz.",
             "Normal",
@@ -204,6 +248,7 @@ def seed_if_empty():
             admin2_id,
         ),
         (
+            site_id,
             "Otopark Çizgi Yenileme ve Zemin Yıkama",
             "Hafta sonu kapalı otopark zemin yıkama ve park çizgisi boyama işlemi yapılacaktır. Araçlarınızı cumartesi sabah 09:00'a kadar açık otoparka almanız önemle rica olunur.",
             "Normal",
@@ -212,6 +257,7 @@ def seed_if_empty():
             admin1_id,
         ),
         (
+            site_id,
             "Geçmiş Dönem Bahçe İlaçlama Duyurusu",
             "Site bahçe ve yeşil alan ilaçlaması başarıyla tamamlanmıştır.",
             "Normal",
@@ -223,15 +269,16 @@ def seed_if_empty():
     for row in announcements_rows:
         insert_returning_id(
             """
-            INSERT INTO announcements (title, content, priority, published_at, is_active, created_by)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO announcements (site_id, title, content, priority, published_at, is_active, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             row,
         )
 
-    # 6. Arıza / Talep Kayıtları (Genişletilmiş kategoriler, 'Diğer' olmadan)
+    # 6. Arıza / Talep Kayıtları (Site 1)
     tickets_rows = [
         (
+            site_id,
             res_ids["sakin1"],
             apt_ids["A Blok-1"],
             "Su/Tesisat",
@@ -245,6 +292,7 @@ def seed_if_empty():
             None,
         ),
         (
+            site_id,
             res_ids["sakin1"],
             apt_ids["A Blok-1"],
             "Elektrik",
@@ -258,6 +306,7 @@ def seed_if_empty():
             None,
         ),
         (
+            site_id,
             res_ids["sakin2"],
             apt_ids["A Blok-2"],
             "Asansör",
@@ -271,6 +320,7 @@ def seed_if_empty():
             None,
         ),
         (
+            site_id,
             res_ids["sakin3"],
             apt_ids["B Blok-1"],
             "Temizlik",
@@ -284,6 +334,7 @@ def seed_if_empty():
             dt_offset(hours=-1),
         ),
         (
+            site_id,
             res_ids["sakin1"],
             apt_ids["A Blok-1"],
             "Ortak Alan/Yapı",
@@ -297,6 +348,7 @@ def seed_if_empty():
             dt_offset(days=-5),
         ),
         (
+            site_id,
             res_ids["sakin6"],
             apt_ids["A Blok-6"],
             "Doğalgaz/Isıtma",
@@ -310,6 +362,7 @@ def seed_if_empty():
             None,
         ),
         (
+            site_id,
             res_ids["sakin10"],
             apt_ids["B Blok-2"],
             "İnternet/İnterkom",
@@ -323,6 +376,7 @@ def seed_if_empty():
             None,
         ),
         (
+            site_id,
             res_ids["sakin14"],
             apt_ids["B Blok-7"],
             "Otopark/Kapı",
@@ -336,6 +390,7 @@ def seed_if_empty():
             None,
         ),
         (
+            site_id,
             res_ids["sakin9"],
             apt_ids["A Blok-9"],
             "Bahçe/Peyzaj",
@@ -353,124 +408,33 @@ def seed_if_empty():
         insert_returning_id(
             """
             INSERT INTO tickets (
-                resident_id, apartment_id, category, title, description,
+                site_id, resident_id, apartment_id, category, title, description,
                 photo_path, status, assigned_staff_id, resolution_note, created_at, closed_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             row,
         )
 
-    # 7. Misafir ve Araç Kayıtları (İçeride, Beklenen Ön Bildirimli ve Çıkış Yaptı)
+    # 7. Misafir ve Araç Kayıtları (Site 1)
     visitor_rows = [
-        # Şu an içeride olanlar
-        (
-            "Araç",
-            "Emre Karaca",
-            "34KRC452",
-            apt_ids["A Blok-1"],
-            "Misafir",
-            dt_offset(hours=-2, minutes=-15),
-            None,
-            "İçeride",
-            False,
-            guvenlik1_id,
-        ),
-        (
-            "Yaya",
-            "Burak Yıldız",
-            None,
-            apt_ids["B Blok-1"],
-            "Kurye",
-            dt_offset(minutes=-25),
-            None,
-            "İçeride",
-            False,
-            guvenlik1_id,
-        ),
-        (
-            "Araç",
-            "Teknik Kombi Servisi",
-            "06SRV819",
-            apt_ids["A Blok-6"],
-            "Servis",
-            dt_offset(hours=-1, minutes=-5),
-            None,
-            "İçeride",
-            True,
-            guvenlik1_id,
-        ),
-        (
-            "Araç",
-            "Hakan Özdemir",
-            "34HKN202",
-            apt_ids["B Blok-2"],
-            "Site Sakini",
-            dt_offset(minutes=-40),
-            None,
-            "İçeride",
-            False,
-            guvenlik2_id,
-        ),
-        # Site sakinlerinin önceden bildirdiği (Beklenen Misafirler)
-        (
-            "Araç",
-            "Selin Aksoy",
-            "34SLN209",
-            apt_ids["A Blok-1"],
-            "Misafir",
-            None,
-            None,
-            "Bekleniyor",
-            True,
-            res_ids["sakin1"],
-        ),
-        (
-            "Yaya",
-            "Kargo - Yurtiçi Teslimat",
-            None,
-            apt_ids["B Blok-1"],
-            "Kurye",
-            None,
-            None,
-            "Bekleniyor",
-            True,
-            res_ids["sakin3"],
-        ),
-        # Çıkış yapmış geçmiş kayıtlar
-        (
-            "Araç",
-            "Caner Aydın",
-            "34CNR118",
-            apt_ids["A Blok-3"],
-            "Misafir",
-            dt_offset(hours=-7),
-            dt_offset(hours=-4, minutes=-30),
-            "Çıkış Yaptı",
-            False,
-            guvenlik1_id,
-        ),
-        (
-            "Yaya",
-            "Elektrik Dağıtım Personeli",
-            None,
-            apt_ids["A Blok-5"],
-            "Servis",
-            dt_offset(days=-1, hours=-3),
-            dt_offset(days=-1, hours=-2),
-            "Çıkış Yaptı",
-            False,
-            guvenlik2_id,
-        ),
+        (site_id, "Araç", "Emre Karaca", "34KRC452", apt_ids["A Blok-1"], "Misafir", dt_offset(hours=-2, minutes=-15), None, "İçeride", False, guvenlik1_id),
+        (site_id, "Yaya", "Burak Yıldız", None, apt_ids["B Blok-1"], "Kurye", dt_offset(minutes=-25), None, "İçeride", False, guvenlik1_id),
+        (site_id, "Araç", "Teknik Kombi Servisi", "06SRV819", apt_ids["A Blok-6"], "Servis", dt_offset(hours=-1, minutes=-5), None, "İçeride", True, guvenlik1_id),
+        (site_id, "Araç", "Hakan Özdemir", "34HKN202", apt_ids["B Blok-2"], "Site Sakini", dt_offset(minutes=-40), None, "İçeride", False, guvenlik2_id),
+        (site_id, "Araç", "Selin Aksoy", "34SLN209", apt_ids["A Blok-1"], "Misafir", None, None, "Bekleniyor", True, res_ids["sakin1"]),
+        (site_id, "Yaya", "Kargo - Yurtiçi Teslimat", None, apt_ids["B Blok-1"], "Kurye", None, None, "Bekleniyor", True, res_ids["sakin3"]),
+        (site_id, "Araç", "Caner Aydın", "34CNR118", apt_ids["A Blok-3"], "Misafir", dt_offset(hours=-7), dt_offset(hours=-4, minutes=-30), "Çıkış Yaptı", False, guvenlik1_id),
+        (site_id, "Yaya", "Elektrik Dağıtım Personeli", None, apt_ids["A Blok-5"], "Servis", dt_offset(days=-1, hours=-3), dt_offset(days=-1, hours=-2), "Çıkış Yaptı", False, guvenlik2_id),
     ]
     for row in visitor_rows:
         insert_returning_id(
             """
             INSERT INTO visitor_logs (
-                entry_type, visitor_name, plate_number, apartment_id, visit_reason,
+                site_id, entry_type, visitor_name, plate_number, apartment_id, visit_reason,
                 entry_time, exit_time, status, is_pre_announced, created_by
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             row,
         )

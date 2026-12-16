@@ -1,31 +1,142 @@
 from datetime import date
-from flask import Blueprint, flash, g, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, flash, g, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import generate_password_hash
 
-from app.auth_utils import roles_required
+from app.auth_utils import needs_site_setup, roles_required
 from app.config import (
     ROLE_ADMIN,
     ROLE_RESIDENT,
     ROLE_SECURITY,
     ROLE_STAFF,
 )
-from app.db import execute, get_db, insert_returning_id, normalize_plate, now_str, query_all, query_one, sync_overdue_dues
+from app.db import (
+    execute,
+    get_db,
+    insert_returning_id,
+    normalize_plate,
+    now_str,
+    query_all,
+    query_one,
+    sync_overdue_dues,
+)
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
+def _site_id():
+    return session.get("site_id") or g.user.site_id
+
+
+# ---------------------------------------------------------------------------
+# İLK KURULUM SİHİRBAZI (ONBOARDING)
+# ---------------------------------------------------------------------------
+@bp.route("/kurulum", methods=["GET", "POST"])
+@roles_required(ROLE_ADMIN)
+def setup():
+    if not needs_site_setup(g.user):
+        return redirect(url_for("admin.dashboard"))
+
+    if request.method == "POST":
+        site_name = request.form.get("site_name", "").strip()
+        block_names = request.form.getlist("block_names[]")
+        door_counts = request.form.getlist("door_counts[]")
+
+        if not site_name:
+            flash("Lütfen site adını girin.", "danger")
+            return render_template("admin/setup.html", site_name=site_name)
+
+        blocks_spec = []
+        seen_blocks = set()
+        for raw_block, raw_count in zip(block_names, door_counts):
+            bname = raw_block.strip()
+            if not bname:
+                continue
+            key = bname.lower()
+            if key in seen_blocks:
+                flash(f"'{bname}' bloku birden fazla kez girildi. Lütfen benzersiz blok adları kullanın.", "warning")
+                return render_template("admin/setup.html", site_name=site_name)
+            try:
+                cnt = int(raw_count.strip())
+                if cnt < 1 or cnt > 200:
+                    raise ValueError
+            except ValueError:
+                flash(f"'{bname}' için geçerli bir daire sayısı (1-200) girin.", "danger")
+                return render_template("admin/setup.html", site_name=site_name)
+            seen_blocks.add(key)
+            blocks_spec.append((bname, cnt))
+
+        if not blocks_spec:
+            flash("En az bir blok ve daire sayısı tanımlamalısınız.", "danger")
+            return render_template("admin/setup.html", site_name=site_name)
+
+        db = get_db()
+        try:
+            if g.user.site_id is None:
+                new_site_id = insert_returning_id(
+                    "INSERT INTO sites (name, is_setup_completed) VALUES (?, ?)",
+                    (site_name, True),
+                    commit=False,
+                )
+                execute(
+                    "UPDATE users SET site_id = ? WHERE id = ?",
+                    (new_site_id, g.user.id),
+                    commit=False,
+                )
+            else:
+                new_site_id = g.user.site_id
+                execute(
+                    "UPDATE sites SET name = ?, is_setup_completed = ? WHERE id = ?",
+                    (site_name, True, new_site_id),
+                    commit=False,
+                )
+
+            total_apartments = 0
+            for bname, cnt in blocks_spec:
+                for door_idx in range(1, cnt + 1):
+                    floor_no = ((door_idx - 1) // 2) + 1
+                    insert_returning_id(
+                        """
+                        INSERT INTO apartments (site_id, block_name, floor, door_no, is_occupied)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (new_site_id, bname, floor_no, str(door_idx), False),
+                        commit=False,
+                    )
+                    total_apartments += 1
+
+            db.commit()
+        except Exception:
+            db.rollback()
+            flash("Site kurulumu sırasında beklenmeyen bir hata oluştu; lütfen tekrar deneyin.", "danger")
+            return render_template("admin/setup.html", site_name=site_name)
+
+        session["site_id"] = new_site_id
+        flash(
+            f"'{site_name}' kurulumu tamamlandı! {len(blocks_spec)} blokta toplam {total_apartments} boş daire oluşturuldu.",
+            "success",
+        )
+        return redirect(url_for("admin.dashboard"))
+
+    return render_template("admin/setup.html")
+
+
+# ---------------------------------------------------------------------------
+# KONTROL PANELİ (DASHBOARD)
+# ---------------------------------------------------------------------------
 @bp.route("/")
 @roles_required(ROLE_ADMIN)
 def dashboard():
-    sync_overdue_dues()
+    sid = _site_id()
+    sync_overdue_dues(sid)
 
-    # Aidat durum dağılımı (Pasta grafiği için)
     status_rows = query_all(
         """
         SELECT status, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
         FROM dues
+        WHERE site_id = ?
         GROUP BY status
-        """
+        """,
+        (sid,),
     )
     by_status = {r.status: r for r in status_rows}
     dues_chart = {"labels": [], "counts": [], "amounts": []}
@@ -43,11 +154,14 @@ def dashboard():
             COUNT(CASE WHEN status = 'Yeni' THEN 1 END) AS new_count,
             COUNT(CASE WHEN status = 'İşlemde' THEN 1 END) AS in_progress_count
         FROM tickets
-        """
+        WHERE site_id = ?
+        """,
+        (sid,),
     )
 
     active_announcements = query_one(
-        "SELECT COUNT(*) AS cnt FROM announcements WHERE is_active = 1"
+        "SELECT COUNT(*) AS cnt FROM announcements WHERE site_id = ? AND is_active = 1",
+        (sid,),
     )
 
     inside_visitors = query_one(
@@ -57,8 +171,9 @@ def dashboard():
             COUNT(CASE WHEN entry_type = 'Araç' THEN 1 END) AS vehicles_inside,
             COUNT(CASE WHEN entry_type = 'Yaya' THEN 1 END) AS pedestrians_inside
         FROM visitor_logs
-        WHERE status = 'İçeride'
-        """
+        WHERE site_id = ? AND status = 'İçeride'
+        """,
+        (sid,),
     )
 
     # Ziyaretçi gizliliği: Ad-Soyad bilgisi yöneticiye gönderilmez
@@ -68,10 +183,11 @@ def dashboard():
                a.block_name, a.door_no
         FROM visitor_logs v
         JOIN apartments a ON a.id = v.apartment_id
-        WHERE v.status = 'İçeride'
+        WHERE v.site_id = ? AND v.status = 'İçeride'
         ORDER BY v.entry_time DESC
         LIMIT 6
-        """
+        """,
+        (sid,),
     )
 
     return render_template(
@@ -88,9 +204,9 @@ def dashboard():
 # ---------------------------------------------------------------------------
 # AİDAT VE FİNANS TAKİBİ
 # ---------------------------------------------------------------------------
-def _fetch_dues(status_filter="", period_filter="", apt_filter=""):
-    where_clauses = ["1 = 1"]
-    params = []
+def _fetch_dues(site_id, status_filter="", period_filter="", apt_filter=""):
+    where_clauses = ["d.site_id = ?"]
+    params = [site_id]
 
     if status_filter in ("Ödendi", "Bekliyor", "Gecikmede"):
         where_clauses.append("d.status = ?")
@@ -107,7 +223,7 @@ def _fetch_dues(status_filter="", period_filter="", apt_filter=""):
         f"""
         SELECT d.*, a.block_name, a.floor, a.door_no,
                (SELECT u.first_name || ' ' || u.last_name FROM users u
-                WHERE u.apartment_id = a.id AND u.role = 'Sakin' AND u.is_active = 1
+                WHERE u.apartment_id = a.id AND u.site_id = d.site_id AND u.role = 'Sakin' AND u.is_active = 1
                 LIMIT 1) AS resident_name
         FROM dues d
         JOIN apartments a ON a.id = d.apartment_id
@@ -118,9 +234,9 @@ def _fetch_dues(status_filter="", period_filter="", apt_filter=""):
     )
 
 
-def _dues_totals(status_filter="", period_filter="", apt_filter=""):
-    where_clauses = ["1 = 1"]
-    params = []
+def _dues_totals(site_id, status_filter="", period_filter="", apt_filter=""):
+    where_clauses = ["site_id = ?"]
+    params = [site_id]
 
     if status_filter in ("Ödendi", "Bekliyor", "Gecikmede"):
         where_clauses.append("status = ?")
@@ -149,19 +265,24 @@ def _dues_totals(status_filter="", period_filter="", apt_filter=""):
 @bp.route("/aidatlar")
 @roles_required(ROLE_ADMIN)
 def dues():
-    sync_overdue_dues()
+    sid = _site_id()
+    sync_overdue_dues(sid)
 
     status_filter = request.args.get("durum", "").strip()
     period_filter = request.args.get("donem", "").strip()
     apt_filter = request.args.get("daire_id", "").strip()
 
-    dues_list = _fetch_dues(status_filter, period_filter, apt_filter)
+    dues_list = _fetch_dues(sid, status_filter, period_filter, apt_filter)
 
     apartments = query_all(
-        "SELECT * FROM apartments ORDER BY block_name ASC, CAST(door_no AS INTEGER) ASC"
+        "SELECT * FROM apartments WHERE site_id = ? ORDER BY block_name ASC, CAST(door_no AS INTEGER) ASC",
+        (sid,),
     )
-    periods = query_all("SELECT DISTINCT period FROM dues ORDER BY period DESC")
-    totals = _dues_totals()
+    periods = query_all(
+        "SELECT DISTINCT period FROM dues WHERE site_id = ? ORDER BY period DESC",
+        (sid,),
+    )
+    totals = _dues_totals(sid)
 
     return render_template(
         "admin/dues.html",
@@ -180,11 +301,12 @@ def dues():
 @bp.route("/aidatlar/pdf")
 @roles_required(ROLE_ADMIN)
 def dues_pdf():
-    """Aktif filtrelere göre aidat ve finans kayıtlarını Türkçe karakter destekli PDF olarak indirir."""
+    """Aktif filtrelere göre mevcut sitenin aidat ve finans kayıtlarını Türkçe karakter destekli PDF olarak indirir."""
     from app import format_date_tr, format_dt_tr, format_period_tr
     from app.pdf_export import build_dues_pdf
 
-    sync_overdue_dues()
+    sid = _site_id()
+    sync_overdue_dues(sid)
 
     status_filter = request.args.get("durum", "").strip()
     period_filter = request.args.get("donem", "").strip()
@@ -196,15 +318,18 @@ def dues_pdf():
     if period_filter:
         filter_parts.append(f"Dönem: {format_period_tr(period_filter)}")
     if apt_filter.isdigit():
-        apt = query_one("SELECT block_name, door_no FROM apartments WHERE id = ?", (int(apt_filter),))
+        apt = query_one(
+            "SELECT block_name, door_no FROM apartments WHERE id = ? AND site_id = ?",
+            (int(apt_filter), sid),
+        )
         if apt:
             filter_parts.append(f"Daire: {apt.block_name} Daire {apt.door_no}")
 
     filter_summary = " · ".join(filter_parts) if filter_parts else "Tümü (Filtresiz)"
 
     pdf_buffer = build_dues_pdf(
-        _fetch_dues(status_filter, period_filter, apt_filter),
-        _dues_totals(status_filter, period_filter, apt_filter),
+        _fetch_dues(sid, status_filter, period_filter, apt_filter),
+        _dues_totals(sid, status_filter, period_filter, apt_filter),
         period_formatter=format_period_tr,
         date_formatter=format_date_tr,
         datetime_formatter=format_dt_tr,
@@ -217,6 +342,7 @@ def dues_pdf():
 @bp.route("/aidatlar/ekle", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def add_dues():
+    sid = _site_id()
     scope = request.form.get("scope", "single")
     apartment_id = request.form.get("apartment_id", "").strip()
     period = request.form.get("period", "").strip()
@@ -239,26 +365,26 @@ def add_dues():
 
     if scope in ("all_occupied", "all"):
         if scope == "all_occupied":
-            target_apts = query_all("SELECT id FROM apartments WHERE is_occupied = 1")
+            target_apts = query_all("SELECT id FROM apartments WHERE site_id = ? AND is_occupied = 1", (sid,))
         else:
-            target_apts = query_all("SELECT id FROM apartments")
+            target_apts = query_all("SELECT id FROM apartments WHERE site_id = ?", (sid,))
 
         added_count = 0
         skipped_count = 0
         for apt in target_apts:
             exists = query_one(
-                "SELECT id FROM dues WHERE apartment_id = ? AND period = ?",
-                (apt.id, period),
+                "SELECT id FROM dues WHERE site_id = ? AND apartment_id = ? AND period = ?",
+                (sid, apt.id, period),
             )
             if exists:
                 skipped_count += 1
                 continue
             insert_returning_id(
                 """
-                INSERT INTO dues (apartment_id, period, amount, due_date, status)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO dues (site_id, apartment_id, period, amount, due_date, status)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (apt.id, period, amount, due_date, initial_status),
+                (sid, apt.id, period, amount, due_date, initial_status),
             )
             added_count += 1
 
@@ -268,17 +394,21 @@ def add_dues():
                 msg += f" ({skipped_count} dairede bu dönem zaten mevcuttu.)"
             flash(msg, "success")
         else:
-            flash("Seçilen dönem için tüm hedef dairelerde aidat kaydı zaten mevcut.", "warning")
+            flash("Seçilen dönem için tüm hedef dairelerde aidat kaydı zaten mevcut veya hedef daire bulunamadı.", "warning")
     else:
         if not apartment_id.isdigit():
             flash("Lütfen bir daire seçin.", "danger")
             return redirect(url_for("admin.dues"))
+        apt = query_one("SELECT id FROM apartments WHERE id = ? AND site_id = ?", (int(apartment_id), sid))
+        if apt is None:
+            flash("Seçilen daire bu siteye ait değil.", "danger")
+            return redirect(url_for("admin.dues"))
         insert_returning_id(
             """
-            INSERT INTO dues (apartment_id, period, amount, due_date, status)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO dues (site_id, apartment_id, period, amount, due_date, status)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (int(apartment_id), period, amount, due_date, initial_status),
+            (sid, apt.id, period, amount, due_date, initial_status),
         )
         flash("Daire bazlı aidat kaydı başarıyla oluşturuldu.", "success")
 
@@ -288,14 +418,15 @@ def add_dues():
 @bp.route("/aidatlar/<int:due_id>/odendi", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def mark_due_paid(due_id):
-    due = query_one("SELECT id, status FROM dues WHERE id = ?", (due_id,))
+    sid = _site_id()
+    due = query_one("SELECT id, status FROM dues WHERE id = ? AND site_id = ?", (due_id, sid))
     if due is None:
         flash("Aidat kaydı bulunamadı.", "danger")
         return redirect(url_for("admin.dues"))
 
     execute(
-        "UPDATE dues SET status = 'Ödendi', paid_at = ? WHERE id = ?",
-        (now_str(), due_id),
+        "UPDATE dues SET status = 'Ödendi', paid_at = ? WHERE id = ? AND site_id = ?",
+        (now_str(), due_id, sid),
     )
     flash("Aidat ödemesi onaylandı ve 'Ödendi' olarak işaretlendi.", "success")
     return redirect(request.referrer or url_for("admin.dues"))
@@ -307,11 +438,12 @@ def mark_due_paid(due_id):
 @bp.route("/arizalar")
 @roles_required(ROLE_ADMIN)
 def tickets():
+    sid = _site_id()
     status_filter = request.args.get("durum", "").strip()
     category_filter = request.args.get("kategori", "").strip()
 
-    where_clauses = ["1 = 1"]
-    params = []
+    where_clauses = ["t.site_id = ?"]
+    params = [sid]
 
     if status_filter in ("Yeni", "İşlemde", "Çözüldü"):
         where_clauses.append("t.status = ?")
@@ -341,8 +473,8 @@ def tickets():
     )
 
     staff_list = query_all(
-        "SELECT id, first_name, last_name, phone FROM users WHERE role = ? AND is_active = 1 ORDER BY first_name",
-        (ROLE_STAFF,),
+        "SELECT id, first_name, last_name, phone FROM users WHERE site_id = ? AND role = ? AND is_active = 1 ORDER BY first_name",
+        (sid, ROLE_STAFF),
     )
 
     return render_template(
@@ -357,13 +489,16 @@ def tickets():
 @bp.route("/arizalar/<int:ticket_id>/ata", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def assign_ticket(ticket_id):
+    sid = _site_id()
     staff_id_raw = request.form.get("staff_id", "").strip()
-    ticket = query_one("SELECT id, status, assigned_staff_id FROM tickets WHERE id = ?", (ticket_id,))
+    ticket = query_one(
+        "SELECT id, status, assigned_staff_id FROM tickets WHERE id = ? AND site_id = ?",
+        (ticket_id, sid),
+    )
     if ticket is None:
         flash("Arıza kaydı bulunamadı.", "danger")
         return redirect(url_for("admin.tickets"))
 
-    # Tek seferlik atama kuralı: görevli atanmış arızaya yeniden atama yapılamaz
     if ticket.assigned_staff_id is not None:
         flash(f"Arıza #{ticket_id} için zaten bir görevli atanmış; yeniden atama yapılamaz.", "warning")
         return redirect(request.referrer or url_for("admin.tickets"))
@@ -377,17 +512,16 @@ def assign_ticket(ticket_id):
         return redirect(request.referrer or url_for("admin.tickets"))
 
     staff = query_one(
-        "SELECT id, first_name, last_name FROM users WHERE id = ? AND role = ? AND is_active = 1",
-        (int(staff_id_raw), ROLE_STAFF),
+        "SELECT id, first_name, last_name FROM users WHERE id = ? AND site_id = ? AND role = ? AND is_active = 1",
+        (int(staff_id_raw), sid, ROLE_STAFF),
     )
     if staff is None:
         flash("Seçilen apartman görevlisi bulunamadı.", "danger")
         return redirect(url_for("admin.tickets"))
 
-    # Yarış durumuna karşı koşullu güncelleme
     updated = execute(
-        "UPDATE tickets SET assigned_staff_id = ? WHERE id = ? AND assigned_staff_id IS NULL",
-        (staff.id, ticket_id),
+        "UPDATE tickets SET assigned_staff_id = ? WHERE id = ? AND site_id = ? AND assigned_staff_id IS NULL",
+        (staff.id, ticket_id, sid),
     )
     if not updated:
         flash(f"Arıza #{ticket_id} bu sırada başka bir görevliye atandı; yeniden atama yapılamaz.", "warning")
@@ -403,13 +537,16 @@ def assign_ticket(ticket_id):
 @bp.route("/duyurular")
 @roles_required(ROLE_ADMIN)
 def announcements():
+    sid = _site_id()
     items = query_all(
         """
         SELECT an.*, u.first_name || ' ' || u.last_name AS author_name
         FROM announcements an
         LEFT JOIN users u ON u.id = an.created_by
+        WHERE an.site_id = ?
         ORDER BY an.is_active DESC, an.published_at DESC
-        """
+        """,
+        (sid,),
     )
     return render_template("admin/announcements.html", announcements_list=items)
 
@@ -417,6 +554,7 @@ def announcements():
 @bp.route("/duyurular/ekle", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def add_announcement():
+    sid = _site_id()
     title = request.form.get("title", "").strip()
     content = request.form.get("content", "").strip()
     priority = "Acil" if request.form.get("is_urgent") == "1" else "Normal"
@@ -425,13 +563,12 @@ def add_announcement():
         flash("Duyuru başlığı ve içeriği boş bırakılamaz.", "danger")
         return redirect(url_for("admin.announcements"))
 
-    # Yeni duyurular her zaman doğrudan yayına alınır
     insert_returning_id(
         """
-        INSERT INTO announcements (title, content, priority, published_at, is_active, created_by)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO announcements (site_id, title, content, priority, published_at, is_active, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (title, content, priority, now_str(), True, g.user.id),
+        (sid, title, content, priority, now_str(), True, g.user.id),
     )
     flash("Yeni duyuru başarıyla yayınlandı.", "success")
     return redirect(url_for("admin.announcements"))
@@ -440,6 +577,7 @@ def add_announcement():
 @bp.route("/duyurular/<int:ann_id>/duzenle", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def edit_announcement(ann_id):
+    sid = _site_id()
     title = request.form.get("title", "").strip()
     content = request.form.get("content", "").strip()
     priority = "Acil" if request.form.get("is_urgent") == "1" else "Normal"
@@ -449,8 +587,8 @@ def edit_announcement(ann_id):
         return redirect(url_for("admin.announcements"))
 
     execute(
-        "UPDATE announcements SET title = ?, content = ?, priority = ? WHERE id = ?",
-        (title, content, priority, ann_id),
+        "UPDATE announcements SET title = ?, content = ?, priority = ? WHERE id = ? AND site_id = ?",
+        (title, content, priority, ann_id, sid),
     )
     flash("Duyuru başarıyla güncellendi.", "success")
     return redirect(url_for("admin.announcements"))
@@ -459,19 +597,19 @@ def edit_announcement(ann_id):
 @bp.route("/duyurular/<int:ann_id>/durum", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def toggle_announcement(ann_id):
-    ann = query_one("SELECT id, is_active FROM announcements WHERE id = ?", (ann_id,))
+    sid = _site_id()
+    ann = query_one("SELECT id, is_active FROM announcements WHERE id = ? AND site_id = ?", (ann_id, sid))
     if ann is None:
         flash("Duyuru bulunamadı.", "danger")
         return redirect(url_for("admin.announcements"))
 
     if ann.is_active:
-        execute("UPDATE announcements SET is_active = ? WHERE id = ?", (False, ann_id))
+        execute("UPDATE announcements SET is_active = ? WHERE id = ? AND site_id = ?", (False, ann_id, sid))
         flash("Duyuru yayından kaldırıldı.", "info")
     else:
-        # Tekrar yayınlanırken yayın tarihi güncel tarih/saat ile yenilenir
         execute(
-            "UPDATE announcements SET is_active = ?, published_at = ? WHERE id = ?",
-            (True, now_str(), ann_id),
+            "UPDATE announcements SET is_active = ?, published_at = ? WHERE id = ? AND site_id = ?",
+            (True, now_str(), ann_id, sid),
         )
         flash("Duyuru güncel tarihle tekrar yayına alındı.", "success")
     return redirect(url_for("admin.announcements"))
@@ -480,7 +618,8 @@ def toggle_announcement(ann_id):
 @bp.route("/duyurular/<int:ann_id>/sil", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def delete_announcement(ann_id):
-    execute("DELETE FROM announcements WHERE id = ?", (ann_id,))
+    sid = _site_id()
+    execute("DELETE FROM announcements WHERE id = ? AND site_id = ?", (ann_id, sid))
     flash("Duyuru silindi.", "info")
     return redirect(url_for("admin.announcements"))
 
@@ -491,24 +630,22 @@ def delete_announcement(ann_id):
 @bp.route("/guvenlik-loglari")
 @roles_required(ROLE_ADMIN)
 def security_logs():
+    sid = _site_id()
     search_q = request.args.get("arama", "").strip()
     date_filter = request.args.get("tarih", "").strip()
     apt_filter = request.args.get("daire_id", "").strip()
     status_filter = request.args.get("durum", "").strip()
 
-    where_clauses = ["1 = 1"]
-    params = []
+    where_clauses = ["v.site_id = ?"]
+    params = [sid]
 
     if search_q:
-        # Gizlilik: ziyaretçi adı ile arama yapılmaz, yalnızca plaka (boşluksuz normalize) aranır
         norm_q = normalize_plate(search_q)
         where_clauses.append("REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', '') LIKE ?")
         params.append(f"%{norm_q}%")
 
     if date_filter:
-        where_clauses.append(
-            "(SUBSTR(COALESCE(v.entry_time, v.created_at), 1, 10) = ?)"
-        )
+        where_clauses.append("(SUBSTR(COALESCE(v.entry_time, v.created_at), 1, 10) = ?)")
         params.append(date_filter)
 
     if apt_filter.isdigit():
@@ -521,7 +658,6 @@ def security_logs():
 
     where_sql = " AND ".join(where_clauses)
 
-    # Ziyaretçi gizliliği: Ad-Soyad (visitor_name) yöneticiye gönderilmez
     logs = query_all(
         f"""
         SELECT v.id, v.entry_type, v.plate_number, v.visit_reason, v.entry_time,
@@ -536,7 +672,8 @@ def security_logs():
     )
 
     apartments = query_all(
-        "SELECT * FROM apartments ORDER BY block_name ASC, CAST(door_no AS INTEGER) ASC"
+        "SELECT * FROM apartments WHERE site_id = ? ORDER BY block_name ASC, CAST(door_no AS INTEGER) ASC",
+        (sid,),
     )
 
     return render_template(
@@ -556,13 +693,16 @@ def security_logs():
 @bp.route("/kullanicilar-daireler")
 @roles_required(ROLE_ADMIN)
 def users_apartments():
+    sid = _site_id()
     apartments = query_all(
         """
         SELECT a.*,
-               (SELECT COUNT(*) FROM users u WHERE u.apartment_id = a.id AND u.is_active = 1) AS resident_count
+               (SELECT COUNT(*) FROM users u WHERE u.apartment_id = a.id AND u.site_id = a.site_id AND u.is_active = 1) AS resident_count
         FROM apartments a
+        WHERE a.site_id = ?
         ORDER BY a.block_name ASC, CAST(a.door_no AS INTEGER) ASC
-        """
+        """,
+        (sid,),
     )
 
     users = query_all(
@@ -570,6 +710,7 @@ def users_apartments():
         SELECT u.*, a.block_name, a.door_no
         FROM users u
         LEFT JOIN apartments a ON a.id = u.apartment_id
+        WHERE u.site_id = ?
         ORDER BY
             CASE u.role
                 WHEN 'Admin' THEN 1
@@ -578,18 +719,19 @@ def users_apartments():
                 ELSE 4
             END,
             u.first_name ASC
-        """
+        """,
+        (sid,),
     )
 
-    # Plakalar Güvenlik Panelinden tanımlanır; burada yalnızca salt okunur gösterilir (3NF resident_plates -> users)
     vehicles = query_all(
         """
         SELECT u.apartment_id, rp.plate_number
         FROM resident_plates rp
         JOIN users u ON u.id = rp.user_id
-        WHERE u.apartment_id IS NOT NULL
+        WHERE rp.site_id = ? AND u.apartment_id IS NOT NULL
         ORDER BY rp.plate_number ASC
-        """
+        """,
+        (sid,),
     )
     plates_by_apt = {}
     for v in vehicles:
@@ -606,6 +748,7 @@ def users_apartments():
 @bp.route("/daireler/ekle", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def add_apartment():
+    sid = _site_id()
     block_name = request.form.get("block_name", "").strip()
     floor_raw = request.form.get("floor", "").strip()
     door_no = request.form.get("door_no", "").strip()
@@ -616,16 +759,16 @@ def add_apartment():
         return redirect(url_for("admin.users_apartments"))
 
     existing = query_one(
-        "SELECT id FROM apartments WHERE LOWER(block_name) = LOWER(?) AND door_no = ?",
-        (block_name, door_no),
+        "SELECT id FROM apartments WHERE site_id = ? AND LOWER(block_name) = LOWER(?) AND door_no = ?",
+        (sid, block_name, door_no),
     )
     if existing:
-        flash(f"{block_name} Daire {door_no} sistemde zaten kayıtlı.", "warning")
+        flash(f"{block_name} Daire {door_no} bu sitede zaten kayıtlı.", "warning")
         return redirect(url_for("admin.users_apartments"))
 
     insert_returning_id(
-        "INSERT INTO apartments (block_name, floor, door_no, is_occupied) VALUES (?, ?, ?, ?)",
-        (block_name, int(floor_raw), door_no, is_occupied),
+        "INSERT INTO apartments (site_id, block_name, floor, door_no, is_occupied) VALUES (?, ?, ?, ?, ?)",
+        (sid, block_name, int(floor_raw), door_no, is_occupied),
     )
     flash(f"{block_name} Daire {door_no} başarıyla eklendi.", "success")
     return redirect(url_for("admin.users_apartments"))
@@ -634,13 +777,14 @@ def add_apartment():
 @bp.route("/daireler/<int:apt_id>/durum", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def toggle_apartment_occupied(apt_id):
-    apt = query_one("SELECT id, is_occupied FROM apartments WHERE id = ?", (apt_id,))
+    sid = _site_id()
+    apt = query_one("SELECT id, is_occupied FROM apartments WHERE id = ? AND site_id = ?", (apt_id, sid))
     if apt is None:
         flash("Daire bulunamadı.", "danger")
         return redirect(url_for("admin.users_apartments"))
 
     new_state = not bool(apt.is_occupied)
-    execute("UPDATE apartments SET is_occupied = ? WHERE id = ?", (new_state, apt_id))
+    execute("UPDATE apartments SET is_occupied = ? WHERE id = ? AND site_id = ?", (new_state, apt_id, sid))
     flash("Daire durumu güncellendi.", "info")
     return redirect(url_for("admin.users_apartments"))
 
@@ -648,6 +792,7 @@ def toggle_apartment_occupied(apt_id):
 @bp.route("/kullanicilar/ekle", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def add_user():
+    sid = _site_id()
     first_name = request.form.get("first_name", "").strip()
     last_name = request.form.get("last_name", "").strip()
     username = request.form.get("username", "").strip().lower()
@@ -674,7 +819,11 @@ def add_user():
         if not apartment_id_raw.isdigit():
             flash("Site Sakini hesabı için bağlı bir daire seçilmelidir.", "danger")
             return redirect(url_for("admin.users_apartments"))
-        apartment_id = int(apartment_id_raw)
+        apt = query_one("SELECT id FROM apartments WHERE id = ? AND site_id = ?", (int(apartment_id_raw), sid))
+        if apt is None:
+            flash("Seçilen daire bu siteye ait değil.", "danger")
+            return redirect(url_for("admin.users_apartments"))
+        apartment_id = apt.id
 
     duplicate = query_one(
         "SELECT id FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?",
@@ -686,10 +835,11 @@ def add_user():
 
     insert_returning_id(
         """
-        INSERT INTO users (first_name, last_name, username, email, password_hash, phone, role, apartment_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (site_id, first_name, last_name, username, email, password_hash, phone, role, apartment_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            sid,
             first_name,
             last_name,
             username,
@@ -702,7 +852,7 @@ def add_user():
     )
 
     if apartment_id is not None:
-        execute("UPDATE apartments SET is_occupied = 1 WHERE id = ?", (apartment_id,))
+        execute("UPDATE apartments SET is_occupied = 1 WHERE id = ? AND site_id = ?", (apartment_id, sid))
 
     flash(f"{first_name} {last_name} kullanıcısı başarıyla oluşturuldu.", "success")
     return redirect(url_for("admin.users_apartments"))
@@ -711,17 +861,18 @@ def add_user():
 @bp.route("/kullanicilar/<int:user_id>/durum", methods=["POST"])
 @roles_required(ROLE_ADMIN)
 def toggle_user_active(user_id):
+    sid = _site_id()
     if user_id == g.user.id:
         flash("Kendi yönetici hesabınızı pasife alamazsınız.", "warning")
         return redirect(url_for("admin.users_apartments"))
 
-    user = query_one("SELECT id, is_active FROM users WHERE id = ?", (user_id,))
+    user = query_one("SELECT id, is_active FROM users WHERE id = ? AND site_id = ?", (user_id, sid))
     if user is None:
         flash("Kullanıcı bulunamadı.", "danger")
         return redirect(url_for("admin.users_apartments"))
 
     new_state = not bool(user.is_active)
-    execute("UPDATE users SET is_active = ? WHERE id = ?", (new_state, user_id))
+    execute("UPDATE users SET is_active = ? WHERE id = ? AND site_id = ?", (new_state, user_id, sid))
     flash("Kullanıcı hesabı aktifleştirildi." if new_state else "Kullanıcı hesabı pasife alındı.", "info")
     return redirect(url_for("admin.users_apartments"))
 
@@ -730,13 +881,14 @@ def toggle_user_active(user_id):
 @roles_required(ROLE_ADMIN)
 def delete_resident(user_id):
     """Site sakinini güvenli transaction ile siler: plakalarını temizler, geçmiş kayıtları korur, daireyi Boş yapar."""
+    sid = _site_id()
     if user_id == g.user.id:
         flash("Kendi yönetici hesabınızı silemezsiniz.", "warning")
         return redirect(url_for("admin.users_apartments"))
 
     user = query_one(
-        "SELECT id, first_name, last_name, role, apartment_id FROM users WHERE id = ?",
-        (user_id,),
+        "SELECT id, first_name, last_name, role, apartment_id FROM users WHERE id = ? AND site_id = ?",
+        (user_id, sid),
     )
     if user is None:
         flash("Kullanıcı bulunamadı.", "danger")
@@ -748,23 +900,19 @@ def delete_resident(user_id):
 
     db = get_db()
     try:
-        # 1. Sakine ait tüm plakaları temizle
-        execute("DELETE FROM resident_plates WHERE user_id = ?", (user_id,), commit=False)
-        # 2. Geçmiş arıza ve ziyaretçi kayıtlarını FK hatası olmadan koru
-        execute("UPDATE tickets SET resident_id = NULL WHERE resident_id = ?", (user_id,), commit=False)
-        execute("UPDATE visitor_logs SET created_by = NULL WHERE created_by = ?", (user_id,), commit=False)
-        # 3. Kullanıcıyı sil
-        execute("DELETE FROM users WHERE id = ?", (user_id,), commit=False)
-        # 4. Bağlı daireyi kesinlikle silme; başka sakin kalmadıysa 'Boş' durumuna döndür
+        execute("DELETE FROM resident_plates WHERE user_id = ? AND site_id = ?", (user_id, sid), commit=False)
+        execute("UPDATE tickets SET resident_id = NULL WHERE resident_id = ? AND site_id = ?", (user_id, sid), commit=False)
+        execute("UPDATE visitor_logs SET created_by = NULL WHERE created_by = ? AND site_id = ?", (user_id, sid), commit=False)
+        execute("DELETE FROM users WHERE id = ? AND site_id = ?", (user_id, sid), commit=False)
         if user.apartment_id is not None:
             remaining = query_one(
-                "SELECT COUNT(*) AS cnt FROM users WHERE apartment_id = ? AND role = ?",
-                (user.apartment_id, ROLE_RESIDENT),
+                "SELECT COUNT(*) AS cnt FROM users WHERE apartment_id = ? AND site_id = ? AND role = ?",
+                (user.apartment_id, sid, ROLE_RESIDENT),
             )
             if remaining is None or remaining.cnt == 0:
                 execute(
-                    "UPDATE apartments SET is_occupied = 0 WHERE id = ?",
-                    (user.apartment_id,),
+                    "UPDATE apartments SET is_occupied = 0 WHERE id = ? AND site_id = ?",
+                    (user.apartment_id, sid),
                     commit=False,
                 )
         db.commit()

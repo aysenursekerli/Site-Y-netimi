@@ -18,18 +18,27 @@ class Record(dict):
 
 
 SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name VARCHAR(150) NOT NULL,
+    is_setup_completed BOOLEAN NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS apartments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     block_name VARCHAR(50) NOT NULL,
     floor INTEGER NOT NULL,
     door_no VARCHAR(20) NOT NULL,
     is_occupied BOOLEAN NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_apartment_block_door UNIQUE (block_name, door_no)
+    CONSTRAINT uq_apartment_site_block_door UNIQUE (site_id, block_name, door_no)
 );
 
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER REFERENCES sites(id) ON DELETE CASCADE,
     first_name VARCHAR(80) NOT NULL,
     last_name VARCHAR(80) NOT NULL,
     username VARCHAR(80) NOT NULL UNIQUE,
@@ -44,6 +53,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS dues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
     period VARCHAR(20) NOT NULL,
     amount NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
@@ -55,6 +65,7 @@ CREATE TABLE IF NOT EXISTS dues (
 
 CREATE TABLE IF NOT EXISTS tickets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     resident_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
     category VARCHAR(40) NOT NULL CHECK (category IN ('Elektrik', 'Su/Tesisat', 'Doğalgaz/Isıtma', 'Asansör', 'İnternet/İnterkom', 'Otopark/Kapı', 'Temizlik', 'Bahçe/Peyzaj', 'Ortak Alan/Yapı')),
@@ -70,6 +81,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 
 CREATE TABLE IF NOT EXISTS announcements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     title VARCHAR(180) NOT NULL,
     content TEXT NOT NULL,
     priority VARCHAR(20) NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Normal', 'Önemli', 'Acil')),
@@ -80,6 +92,7 @@ CREATE TABLE IF NOT EXISTS announcements (
 
 CREATE TABLE IF NOT EXISTS visitor_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     entry_type VARCHAR(20) NOT NULL CHECK (entry_type IN ('Yaya', 'Araç')),
     visitor_name VARCHAR(120) NOT NULL,
     plate_number VARCHAR(25),
@@ -96,22 +109,27 @@ CREATE TABLE IF NOT EXISTS visitor_logs (
 -- Sakin araç plakaları (3NF 1:N - bir sakinin birden fazla aracı olabilir; plaka Güvenlik Panelinden tanımlanır)
 CREATE TABLE IF NOT EXISTS resident_plates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    plate_number VARCHAR(20) NOT NULL UNIQUE,
+    plate_number VARCHAR(20) NOT NULL,
     vehicle_note VARCHAR(120),
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_resident_plate_site UNIQUE (site_id, plate_number)
 );
+"""
 
-CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+SQLITE_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_apartments_site ON apartments(site_id);
+CREATE INDEX IF NOT EXISTS idx_users_site_role ON users(site_id, role);
 CREATE INDEX IF NOT EXISTS idx_users_apartment ON users(apartment_id);
-CREATE INDEX IF NOT EXISTS idx_dues_apartment_status ON dues(apartment_id, status);
-CREATE INDEX IF NOT EXISTS idx_tickets_status_staff ON tickets(status, assigned_staff_id);
+CREATE INDEX IF NOT EXISTS idx_dues_site_apartment_status ON dues(site_id, apartment_id, status);
+CREATE INDEX IF NOT EXISTS idx_tickets_site_status_staff ON tickets(site_id, status, assigned_staff_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_apartment ON tickets(apartment_id);
-CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active, published_at);
-CREATE INDEX IF NOT EXISTS idx_visitor_logs_status ON visitor_logs(status, entry_time);
+CREATE INDEX IF NOT EXISTS idx_announcements_site_active ON announcements(site_id, is_active, published_at);
+CREATE INDEX IF NOT EXISTS idx_visitor_logs_site_status ON visitor_logs(site_id, status, entry_time);
 CREATE INDEX IF NOT EXISTS idx_visitor_logs_apartment ON visitor_logs(apartment_id);
-CREATE INDEX IF NOT EXISTS idx_resident_plates_user ON resident_plates(user_id);
+CREATE INDEX IF NOT EXISTS idx_resident_plates_site_user ON resident_plates(site_id, user_id);
 """
 
 
@@ -216,12 +234,18 @@ def today_str() -> str:
     return date.today().strftime("%Y-%m-%d")
 
 
-def sync_overdue_dues():
+def sync_overdue_dues(site_id=None):
     """Son ödeme tarihi geçmiş ve hala 'Bekliyor' durumundaki aidatları otomatik 'Gecikmede' yapar."""
-    execute(
-        "UPDATE dues SET status = 'Gecikmede' WHERE status = 'Bekliyor' AND due_date < ?",
-        (today_str(),),
-    )
+    if site_id is not None:
+        execute(
+            "UPDATE dues SET status = 'Gecikmede' WHERE site_id = ? AND status = 'Bekliyor' AND due_date < ?",
+            (site_id, today_str()),
+        )
+    else:
+        execute(
+            "UPDATE dues SET status = 'Gecikmede' WHERE status = 'Bekliyor' AND due_date < ?",
+            (today_str(),),
+        )
 
 
 def normalize_plate(raw: str) -> str:
@@ -232,95 +256,76 @@ def normalize_plate(raw: str) -> str:
     return cleaned.replace("i", "I").replace("ı", "I").replace("İ", "I").upper()
 
 
+def _table_has_column(db, table_name: str, column_name: str) -> bool:
+    cols = db.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return any(c["name"] == column_name for c in cols)
+
+
 def _migrate_sqlite_legacy(db):
-    """Mevcut SQLite veritabanlarını güvenli şekilde yeni şemaya uyarlar."""
-    # 1. Eski tickets.resident_id NOT NULL kısıtını nullable ON DELETE SET NULL yap
-    cols = db.execute("PRAGMA table_info(tickets)").fetchall()
-    res_col = next((c for c in cols if c["name"] == "resident_id"), None)
-    if res_col is not None and res_col["notnull"] == 1:
+    """Mevcut SQLite veritabanlarını veri silmeden Multi-Tenant (sites + site_id) şemasına uyarlar."""
+    # 1. Mevcut kayıtlar varsa varsayılan ilk siteyi (id=1) oluştur
+    has_existing_data = db.execute("SELECT id FROM users LIMIT 1").fetchone() is not None
+    if has_existing_data:
+        existing_site = db.execute("SELECT id FROM sites WHERE id = 1").fetchone()
+        if existing_site is None:
+            db.execute(
+                "INSERT INTO sites (id, name, is_setup_completed) VALUES (1, 'Güneşli Bahçe Sitesi', 1)"
+            )
+            db.commit()
+
+    # 2. apartments tablosunu (site_id + UNIQUE(site_id, block_name, door_no)) güncelle
+    if not _table_has_column(db, "apartments", "site_id"):
         db.execute("PRAGMA foreign_keys = OFF")
         db.executescript(
             """
-            CREATE TABLE tickets_new (
+            CREATE TABLE apartments_new (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                resident_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
-                category VARCHAR(40) NOT NULL CHECK (category IN ('Elektrik', 'Su/Tesisat', 'Doğalgaz/Isıtma', 'Asansör', 'İnternet/İnterkom', 'Otopark/Kapı', 'Temizlik', 'Bahçe/Peyzaj', 'Ortak Alan/Yapı')),
-                title VARCHAR(160) NOT NULL,
-                description TEXT NOT NULL,
-                photo_path VARCHAR(255),
-                status VARCHAR(20) NOT NULL DEFAULT 'Yeni' CHECK (status IN ('Yeni', 'İşlemde', 'Çözüldü')),
-                assigned_staff_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                resolution_note TEXT,
+                site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+                block_name VARCHAR(50) NOT NULL,
+                floor INTEGER NOT NULL,
+                door_no VARCHAR(20) NOT NULL,
+                is_occupied BOOLEAN NOT NULL DEFAULT 0,
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                closed_at TIMESTAMP
+                CONSTRAINT uq_apartment_site_block_door UNIQUE (site_id, block_name, door_no)
             );
-            INSERT INTO tickets_new SELECT * FROM tickets;
-            DROP TABLE tickets;
-            ALTER TABLE tickets_new RENAME TO tickets;
-            CREATE INDEX IF NOT EXISTS idx_tickets_status_staff ON tickets(status, assigned_staff_id);
-            CREATE INDEX IF NOT EXISTS idx_tickets_apartment ON tickets(apartment_id);
+            INSERT INTO apartments_new (id, site_id, block_name, floor, door_no, is_occupied, created_at)
+            SELECT id, 1, block_name, floor, door_no, is_occupied, created_at FROM apartments;
+            DROP TABLE apartments;
+            ALTER TABLE apartments_new RENAME TO apartments;
             """
         )
         db.execute("PRAGMA foreign_keys = ON")
 
-    # 2. Eski resident_vehicles tablosundan varsa kayıtları resident_plates'e taşı
-    old_tbl = db.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='resident_vehicles'"
-    ).fetchone()
-    if old_tbl is not None:
-        old_rows = db.execute("SELECT * FROM resident_vehicles").fetchall()
-        for r in old_rows:
-            uid = r["user_id"]
-            if uid is None and r["apartment_id"] is not None:
-                u_row = db.execute(
-                    "SELECT id FROM users WHERE apartment_id = ? AND role = 'Sakin' LIMIT 1",
-                    (r["apartment_id"],),
-                ).fetchone()
-                uid = u_row["id"] if u_row else None
-            plate = normalize_plate(r["plate_number"])
-            if uid and plate:
-                db.execute(
-                    """
-                    INSERT OR IGNORE INTO resident_plates (user_id, plate_number, vehicle_note, created_by, created_at)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (uid, plate, r["vehicle_note"], r["created_by"], r["created_at"]),
-                )
-        db.execute("DROP TABLE resident_vehicles")
-        db.commit()
-
-    # 3. Eski visitor_logs CHECK kısıtına 'Site Sakini' değerini ekle
-    v_sql_row = db.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='visitor_logs'"
-    ).fetchone()
-    if v_sql_row is not None and "Site Sakini" not in (v_sql_row["sql"] or ""):
+    # 3. resident_plates tablosunu (site_id + UNIQUE(site_id, plate_number)) güncelle
+    if not _table_has_column(db, "resident_plates", "site_id"):
         db.execute("PRAGMA foreign_keys = OFF")
         db.executescript(
             """
-            CREATE TABLE visitor_logs_new (
+            CREATE TABLE resident_plates_new (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                entry_type VARCHAR(20) NOT NULL CHECK (entry_type IN ('Yaya', 'Araç')),
-                visitor_name VARCHAR(120) NOT NULL,
-                plate_number VARCHAR(25),
-                apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
-                visit_reason VARCHAR(30) NOT NULL CHECK (visit_reason IN ('Misafir', 'Kurye', 'Servis', 'Site Sakini')),
-                entry_time TIMESTAMP,
-                exit_time TIMESTAMP,
-                status VARCHAR(20) NOT NULL DEFAULT 'İçeride' CHECK (status IN ('Bekleniyor', 'İçeride', 'Çıkış Yaptı')),
-                is_pre_announced BOOLEAN NOT NULL DEFAULT 0,
+                site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                plate_number VARCHAR(20) NOT NULL,
+                vehicle_note VARCHAR(120),
                 created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT uq_resident_plate_site UNIQUE (site_id, plate_number)
             );
-            INSERT INTO visitor_logs_new SELECT * FROM visitor_logs;
-            DROP TABLE visitor_logs;
-            ALTER TABLE visitor_logs_new RENAME TO visitor_logs;
-            CREATE INDEX IF NOT EXISTS idx_visitor_logs_status ON visitor_logs(status, entry_time);
-            CREATE INDEX IF NOT EXISTS idx_visitor_logs_apartment ON visitor_logs(apartment_id);
+            INSERT INTO resident_plates_new (id, site_id, user_id, plate_number, vehicle_note, created_by, created_at)
+            SELECT id, 1, user_id, plate_number, vehicle_note, created_by, created_at FROM resident_plates;
+            DROP TABLE resident_plates;
+            ALTER TABLE resident_plates_new RENAME TO resident_plates;
             """
         )
         db.execute("PRAGMA foreign_keys = ON")
-        db.commit()
+
+    # 4. Diğer tablolara site_id sütunu ekle ve mevcut kayıtları site_id = 1'e bağla
+    for tbl in ("users", "dues", "tickets", "announcements", "visitor_logs"):
+        if not _table_has_column(db, tbl, "site_id"):
+            db.execute(f"ALTER TABLE {tbl} ADD COLUMN site_id INTEGER REFERENCES sites(id) ON DELETE CASCADE")
+            db.execute(f"UPDATE {tbl} SET site_id = 1 WHERE site_id IS NULL")
+
+    db.commit()
 
 
 def init_db(app):
@@ -337,4 +342,5 @@ def init_db(app):
         else:
             db.executescript(SQLITE_SCHEMA)
             _migrate_sqlite_legacy(db)
+            db.executescript(SQLITE_INDEXES)
             db.commit()

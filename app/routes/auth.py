@@ -23,14 +23,14 @@ bp = Blueprint("auth", __name__)
 @bp.route("/")
 def index():
     if g.user is not None:
-        return redirect(get_role_home_url(g.user.role))
+        return redirect(get_role_home_url(g.user.role, g.user))
     return redirect(url_for("auth.login"))
 
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if g.user is not None:
-        return redirect(get_role_home_url(g.user.role))
+        return redirect(get_role_home_url(g.user.role, g.user))
 
     if request.method == "POST":
         identifier = request.form.get("identifier", "").strip().lower()
@@ -42,8 +42,10 @@ def login():
 
         user = query_one(
             """
-            SELECT * FROM users
-            WHERE (LOWER(username) = ? OR LOWER(email) = ?) AND is_active = 1
+            SELECT u.*, COALESCE(s.is_setup_completed, 0) AS site_setup_completed
+            FROM users u
+            LEFT JOIN sites s ON s.id = u.site_id
+            WHERE (LOWER(u.username) = ? OR LOWER(u.email) = ?) AND u.is_active = 1
             """,
             (identifier, identifier),
         )
@@ -52,15 +54,16 @@ def login():
             flash("Kullanıcı adı/e-posta veya şifre hatalı.", "danger")
             return render_template("auth/login.html", identifier=identifier)
 
-        # Oturumu yenile ve kullanıcıyı rol paneline yönlendir
+        # Oturumu yenile ve kullanıcıyı rol paneline (veya kurulum sihirbazına) yönlendir
         csrf_keep = session.get("_csrf_token")
         session.clear()
         if csrf_keep:
             session["_csrf_token"] = csrf_keep
         session["user_id"] = user.id
         session["user_role"] = user.role
+        session["site_id"] = user.site_id
         flash(f"Hoş geldiniz, {user.first_name} {user.last_name}!", "success")
-        return redirect(get_role_home_url(user.role))
+        return redirect(get_role_home_url(user.role, user))
 
     return render_template("auth/login.html")
 
@@ -76,10 +79,16 @@ def logout():
 @bp.route("/uploads/tickets/<path:filename>")
 @login_required
 def ticket_photo(filename):
-    """Arıza fotoğraflarını yalnızca yetkili roller veya ilgili dairenin sakini görüntüleyebilir."""
-    ticket = query_one("SELECT apartment_id, resident_id FROM tickets WHERE photo_path = ?", (filename,))
+    """Arıza fotoğraflarını yalnızca aynı sitedeki yetkili roller veya ilgili dairenin sakini görüntüleyebilir."""
+    ticket = query_one(
+        "SELECT site_id, apartment_id, resident_id FROM tickets WHERE photo_path = ?",
+        (filename,),
+    )
     if ticket is None:
         abort(404)
+
+    if ticket.site_id != g.user.site_id:
+        abort(403)
 
     if g.user.role in (ROLE_ADMIN, ROLE_STAFF):
         return send_from_directory(current_app.config["UPLOAD_FOLDER"], filename)

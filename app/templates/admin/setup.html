@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site İlk Kurulumu — Site Yönetim Sistemi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+</head>
+<body>
+<div class="login-shell py-4">
+  <div class="surface-card w-100" style="max-width: 600px; overflow: hidden;">
+    <div class="login-header text-start d-flex align-items-center justify-content-between gap-3">
+      <div class="d-flex align-items-center gap-3">
+        <div class="brand-badge" style="width:46px;height:46px;font-size:1.3rem;">
+          <i class="bi bi-building-add"></i>
+        </div>
+        <div>
+          <h1 class="h5 fw-bold mb-0">Site İlk Kurulum Sihirbazı</h1>
+          <p class="small text-muted mb-0">Merhaba {{ current_user.first_name }} {{ current_user.last_name }}, sitenizi birkaç saniyede oluşturun.</p>
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Çıkış Yap">
+          <i class="bi bi-box-arrow-right"></i> Çıkış
+        </button>
+      </form>
+    </div>
+
+    <div class="p-4">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }} py-2 small mb-3" role="alert">
+              {{ message }}
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <form method="post" action="{{ url_for('admin.setup') }}" id="siteSetupForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="mb-4">
+          <label for="siteNameInput" class="form-label fw-semibold small">Site Adı</label>
+          <input type="text" id="siteNameInput" name="site_name" class="form-control form-control-lg"
+                 placeholder="Örn: Çamlık Evleri Sitesi" value="{{ site_name or '' }}" required autofocus>
+          <div class="form-text text-muted small">Bu isim tüm yönetici, sakin ve personel panellerinin başlığında görünecektir.</div>
+        </div>
+
+        <div class="mb-3">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <label class="form-label fw-semibold small mb-0">Blok ve Daire Tanımı</label>
+            <button type="button" id="addBlockRowBtn" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-plus-lg"></i> Başka Blok Ekle
+            </button>
+          </div>
+          <p class="text-muted small mb-3">Her blok için girdiğiniz sayı kadar (1'den başlayarak) boş daire otomatik oluşturulur.</p>
+
+          <div id="blockRowsContainer" class="d-flex flex-column gap-2">
+            <div class="row g-2 align-items-end block-row p-2 rounded-3 border bg-light">
+              <div class="col-7 col-sm-7">
+                <label class="form-label small text-muted mb-1">Blok Adı</label>
+                <input type="text" name="block_names[]" class="form-control" placeholder="Örn: A Blok" value="A Blok" required>
+              </div>
+              <div class="col-5 col-sm-4">
+                <label class="form-label small text-muted mb-1">Daire Sayısı</label>
+                <input type="number" name="door_counts[]" class="form-control tabular-nums" min="1" max="200" placeholder="10" value="10" required>
+              </div>
+              <div class="col-12 col-sm-1 text-end">
+                <button type="button" class="btn btn-sm btn-outline-danger w-100 remove-block-row d-none" title="Bloku Kaldır">
+                  <i class="bi bi-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-3 mt-4 border-top">
+          <button type="submit" class="btn btn-emerald btn-touch w-100">
+            <i class="bi bi-check2-circle"></i> Kurulumu Tamamla ve Panele Geç
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const container = document.getElementById('blockRowsContainer');
+    const addBtn = document.getElementById('addBlockRowBtn');
+    const blockLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+    const syncRemoveButtons = () => {
+      const rows = container.querySelectorAll('.block-row');
+      rows.forEach((row) => {
+        const btn = row.querySelector('.remove-block-row');
+        if (btn) btn.classList.toggle('d-none', rows.length <= 1);
+      });
+    };
+
+    if (addBtn && container) {
+      addBtn.addEventListener('click', () => {
+        const count = container.querySelectorAll('.block-row').length;
+        const suggestedName = count < blockLetters.length ? `${blockLetters[count]} Blok` : `${count + 1}. Blok`;
+
+        const row = document.createElement('div');
+        row.className = 'row g-2 align-items-end block-row p-2 rounded-3 border bg-light';
+        row.innerHTML = `
+          <div class="col-7 col-sm-7">
+            <label class="form-label small text-muted mb-1">Blok Adı</label>
+            <input type="text" name="block_names[]" class="form-control" placeholder="Örn: B Blok" value="${suggestedName}" required>
+          </div>
+          <div class="col-5 col-sm-4">
+            <label class="form-label small text-muted mb-1">Daire Sayısı</label>
+            <input type="number" name="door_counts[]" class="form-control tabular-nums" min="1" max="200" placeholder="10" value="10" required>
+          </div>
+          <div class="col-12 col-sm-1 text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger w-100 remove-block-row" title="Bloku Kaldır">
+              <i class="bi bi-trash"></i>
+            </button>
+          </div>
+        `;
+        container.appendChild(row);
+        syncRemoveButtons();
+        const nameInput = row.querySelector('input[name="block_names[]"]');
+        if (nameInput) nameInput.focus();
+      });
+
+      container.addEventListener('click', (e) => {
+        const btn = e.target.closest('.remove-block-row');
+        if (!btn) return;
+        const row = btn.closest('.block-row');
+        if (row && container.querySelectorAll('.block-row').length > 1) {
+          row.remove();
+          syncRemoveButtons();
+        }
+      });
+    }
+  })();
+</script>
+</body>
+</html>
