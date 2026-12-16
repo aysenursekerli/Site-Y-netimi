@@ -6,8 +6,8 @@
 <div class="hero-banner mb-4">
   <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
     <div>
-      <div class="text-white-50 small fw-semibold mb-1">
-        <i class="bi bi-house-door-fill me-1"></i>
+      <div class="text-success small fw-semibold mb-1">
+        <i class="bi bi-house-door me-1"></i>
         {% if current_user.block_name %}
           {{ current_user.block_name }} · Kat {{ current_user.floor }} · Daire {{ current_user.door_no }}
         {% else %}
@@ -15,14 +15,14 @@
         {% endif %}
       </div>
       <h1 class="h4 fw-bold mb-1">Merhaba, {{ current_user.first_name }} {{ current_user.last_name }}</h1>
-      <p class="text-white-50 small mb-0">Dairenize ait güncel aidat, arıza ve misafir bilgilerini buradan yönetebilirsiniz.</p>
+      <p class="text-muted small mb-0">Dairenize ait güncel aidat, arıza ve misafir bilgilerini buradan yönetebilirsiniz.</p>
     </div>
     <div class="d-grid d-md-flex gap-2">
       <a href="{{ url_for('resident.my_tickets') }}#yeniAriza" class="btn btn-emerald btn-touch">
-        <i class="bi bi-plus-circle-fill"></i> Yeni Arıza / Şikayet Bildir
+        <i class="bi bi-plus-circle"></i> Yeni Arıza / Şikayet Bildir
       </a>
-      <a href="{{ url_for('resident.guest_preannounce') }}" class="btn btn-outline-light btn-touch border-opacity-50">
-        <i class="bi bi-car-front-fill"></i> Misafir Ön Bildirimi
+      <a href="{{ url_for('resident.guest_preannounce') }}" class="btn btn-outline-secondary btn-touch">
+        <i class="bi bi-car-front"></i> Misafir Ön Bildirimi
       </a>
     </div>
   </div>
