@@ -49,7 +49,7 @@
           <div id="plateInitialHint" class="form-text text-muted small mt-1">
             <i class="bi bi-info-circle me-1"></i>Plakayı yazdığınızda kayıtlı sakin aracı otomatik tanınır; kayıtlı değilse ziyaretçi alanları açılır.
           </div>
-          <div id="residentVehicleAlert" class="d-none mt-2 p-3 rounded-3 border" style="background-color: #E6F0EC; border-color: #CFE0D7 !important;">
+          <div id="residentVehicleAlert" class="d-none mt-2 p-3 rounded-3 border resident-match-box">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
               <span class="badge-pill badge-paid"><i class="bi bi-patch-check-fill"></i> Kayıtlı Sakin Aracı</span>
               <span id="residentVehicleNote" class="small text-muted"></span>
@@ -73,7 +73,7 @@
                    placeholder="Ad Soyad veya Firma Adı"
                    data-resident-lookup-url="{{ url_for('security.lookup_resident') }}"
                    autocomplete="off">
-            <div id="pedestrianResidentMatch" class="d-none mt-2 p-2 px-3 rounded-3 border" style="background-color: #E6F0EC; border-color: #CFE0D7 !important;">
+            <div id="pedestrianResidentMatch" class="d-none mt-2 p-2 px-3 rounded-3 border resident-match-box">
               <div class="d-flex align-items-center gap-2 mb-1">
                 <span class="badge-pill badge-paid"><i class="bi bi-house-check-fill"></i> Kayıtlı Site Sakini</span>
               </div>

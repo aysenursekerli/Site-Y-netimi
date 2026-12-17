@@ -35,14 +35,27 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS due_plans (
+    id SERIAL PRIMARY KEY,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    monthly_amount NUMERIC(10, 2) NOT NULL CHECK (monthly_amount >= 0),
+    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_due_plan_site_year UNIQUE (site_id, year)
+);
+
 CREATE TABLE IF NOT EXISTS dues (
     id SERIAL PRIMARY KEY,
     site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     apartment_id INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
-    period VARCHAR(20) NOT NULL,
+    due_plan_id INTEGER REFERENCES due_plans(id) ON DELETE SET NULL,
+    period VARCHAR(40) NOT NULL,
     amount NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
     due_date DATE NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'Bekliyor' CHECK (status IN ('Ödendi', 'Bekliyor', 'Gecikmede')),
+    is_one_time BOOLEAN NOT NULL DEFAULT FALSE,
+    description VARCHAR(200),
     paid_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -108,7 +121,9 @@ CREATE TABLE IF NOT EXISTS resident_plates (
 CREATE INDEX IF NOT EXISTS idx_apartments_site ON apartments(site_id);
 CREATE INDEX IF NOT EXISTS idx_users_site_role ON users(site_id, role);
 CREATE INDEX IF NOT EXISTS idx_users_apartment ON users(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_due_plans_site_year ON due_plans(site_id, year);
 CREATE INDEX IF NOT EXISTS idx_dues_site_apartment_status ON dues(site_id, apartment_id, status);
+CREATE INDEX IF NOT EXISTS idx_dues_plan ON dues(due_plan_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_site_status_staff ON tickets(site_id, status, assigned_staff_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_apartment ON tickets(apartment_id);
 CREATE INDEX IF NOT EXISTS idx_announcements_site_active ON announcements(site_id, is_active, published_at);

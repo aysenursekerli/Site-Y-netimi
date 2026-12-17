@@ -152,14 +152,25 @@
     const totalAmount = chartData.amounts.reduce((a, b) => a + b, 0);
     const tl = (v) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(v);
 
-    new Chart(canvas, {
+    const getChartPalette = (theme) => {
+      const isDark = theme === 'dark';
+      return {
+        slices: isDark ? ['#447D5B', '#D9B368', '#C86D44'] : ['#2D5A41', '#D9B368', '#C86D44'],
+        border: isDark ? '#1D2B22' : '#FFFFFF',
+        legendText: isDark ? '#E6EBE6' : '#23211E',
+        tooltipBg: isDark ? '#0E1812' : '#23211E'
+      };
+    };
+
+    const initPalette = getChartPalette(document.documentElement.getAttribute('data-bs-theme'));
+    const pieChart = new Chart(canvas, {
       type: 'pie',
       data: {
         labels: chartData.labels,
         datasets: [{
           data: chartData.amounts,
-          backgroundColor: ['#2D5A41', '#D9B368', '#C86D44'],
-          borderColor: '#FFFFFF',
+          backgroundColor: initPalette.slices,
+          borderColor: initPalette.border,
           borderWidth: 2,
           hoverOffset: 8
         }]
@@ -170,11 +181,11 @@
         plugins: {
           legend: {
             position: 'bottom',
-            labels: { usePointStyle: true, padding: 14, color: '#23211E', font: { family: 'Plus Jakarta Sans', weight: '600' } }
+            labels: { usePointStyle: true, padding: 14, color: initPalette.legendText, font: { family: 'Plus Jakarta Sans', weight: '600' } }
           },
           tooltip: {
             padding: 10,
-            backgroundColor: '#23211E',
+            backgroundColor: initPalette.tooltipBg,
             titleFont: { family: 'Plus Jakarta Sans', weight: '700' },
             bodyFont: { family: 'Plus Jakarta Sans' },
             callbacks: {
@@ -193,6 +204,15 @@
           }
         }
       }
+    });
+
+    window.addEventListener('apartis:themechange', (ev) => {
+      const p = getChartPalette(ev.detail.theme);
+      pieChart.data.datasets[0].backgroundColor = p.slices;
+      pieChart.data.datasets[0].borderColor = p.border;
+      pieChart.options.plugins.legend.labels.color = p.legendText;
+      pieChart.options.plugins.tooltip.backgroundColor = p.tooltipBg;
+      pieChart.update();
     });
   })();
 </script>

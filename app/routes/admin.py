@@ -1,4 +1,6 @@
+import calendar
 from datetime import date
+import re
 from flask import Blueprint, flash, g, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import generate_password_hash
 
@@ -18,6 +20,7 @@ from app.db import (
     query_all,
     query_one,
     sync_overdue_dues,
+    today_str,
 )
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -283,19 +286,277 @@ def dues():
         (sid,),
     )
     totals = _dues_totals(sid)
+    due_plans = query_all(
+        """
+        SELECT dp.*,
+               (SELECT COUNT(*) FROM dues d
+                WHERE d.due_plan_id = dp.id AND d.site_id = dp.site_id
+                  AND d.status != 'Ödendi' AND d.due_date >= ?) AS future_unpaid_count
+        FROM due_plans dp
+        WHERE dp.site_id = ?
+        ORDER BY dp.year DESC
+        """,
+        (today_str(), sid),
+    )
 
     return render_template(
         "admin/dues.html",
         dues_list=dues_list,
+        due_plans=due_plans,
         apartments=apartments,
         periods=periods,
         totals=totals,
         status_filter=status_filter,
         period_filter=period_filter,
         apt_filter=apt_filter,
-        default_period=date.today().strftime("%Y-%m"),
+        default_year=date.today().year,
         default_due_date=date.today().strftime("%Y-%m-20"),
     )
+
+
+@bp.route("/aidatlar/yillik-plan", methods=["POST"])
+@roles_required(ROLE_ADMIN)
+def create_annual_plan():
+    """Seçilen yıl için 12 aylık otomatik aidat tahakkuku oluşturur (UNIQUE(site_id, year))."""
+    sid = _site_id()
+    year_raw = request.form.get("year", "").strip()
+    amount_raw = request.form.get("monthly_amount", "").replace(",", ".").strip()
+    due_day_raw = request.form.get("due_day", "20").strip()
+    scope = request.form.get("scope", "all").strip()
+
+    current_year = date.today().year
+    max_allowed_year = current_year + 1
+    try:
+        year = int(year_raw)
+        if year < current_year or year > max_allowed_year:
+            raise ValueError
+    except ValueError:
+        flash(
+            f"Yıllık aidat planı yalnızca içinde bulunulan yıl ({current_year}) veya bir sonraki yıl ({max_allowed_year}) için oluşturulabilir.",
+            "danger",
+        )
+        return redirect(url_for("admin.dues"))
+
+    try:
+        monthly_amount = round(float(amount_raw), 2)
+        if monthly_amount <= 0:
+            raise ValueError
+    except ValueError:
+        flash("Lütfen geçerli bir aylık aidat tutarı girin.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    try:
+        due_day = int(due_day_raw)
+        if due_day < 1 or due_day > 31:
+            raise ValueError
+    except ValueError:
+        flash("Son ödeme günü 1 ile 31 arasında olmalıdır.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    existing_plan = query_one(
+        "SELECT id FROM due_plans WHERE site_id = ? AND year = ?",
+        (sid, year),
+    )
+    if existing_plan is not None:
+        flash(
+            f"{year} yılı için zaten aktif bir yıllık aidat planı mevcut. Tutar değişikliği için 'Ara Zam' alanını kullanın.",
+            "warning",
+        )
+        return redirect(url_for("admin.dues"))
+
+    if scope == "all_occupied":
+        target_apts = query_all("SELECT id FROM apartments WHERE site_id = ? AND is_occupied = 1", (sid,))
+    else:
+        target_apts = query_all("SELECT id FROM apartments WHERE site_id = ?", (sid,))
+
+    if not target_apts:
+        flash("Aidat planı oluşturulacak hedef daire bulunamadı.", "warning")
+        return redirect(url_for("admin.dues"))
+
+    today_iso = today_str()
+    db = get_db()
+    created_count = 0
+    skipped_count = 0
+    try:
+        plan_id = insert_returning_id(
+            """
+            INSERT INTO due_plans (site_id, year, monthly_amount, due_day)
+            VALUES (?, ?, ?, ?)
+            """,
+            (sid, year, monthly_amount, due_day),
+            commit=False,
+        )
+        for month in range(1, 13):
+            last_day = calendar.monthrange(year, month)[1]
+            safe_day = min(due_day, last_day)
+            due_date = f"{year}-{month:02d}-{safe_day:02d}"
+            period = f"{year}-{month:02d}"
+            status = "Gecikmede" if due_date < today_iso else "Bekliyor"
+
+            for apt in target_apts:
+                dup = query_one(
+                    """
+                    SELECT id FROM dues
+                    WHERE site_id = ? AND apartment_id = ? AND period = ? AND COALESCE(is_one_time, 0) = 0
+                    """,
+                    (sid, apt.id, period),
+                )
+                if dup is not None:
+                    skipped_count += 1
+                    continue
+                insert_returning_id(
+                    """
+                    INSERT INTO dues (
+                        site_id, apartment_id, due_plan_id, period, amount, due_date, status, is_one_time
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                    """,
+                    (sid, apt.id, plan_id, period, monthly_amount, due_date, status),
+                    commit=False,
+                )
+                created_count += 1
+        db.commit()
+    except Exception:
+        db.rollback()
+        flash("Yıllık aidat planı oluşturulurken bir hata oluştu; işlem geri alındı.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    msg = f"{year} yılı yıllık aidat planı oluşturuldu! {len(target_apts)} daire için toplam {created_count} aylık tahakkuk kaydedildi."
+    if skipped_count > 0:
+        msg += f" ({skipped_count} mevcut dönem kaydı korundu.)"
+    flash(msg, "success")
+    return redirect(url_for("admin.dues"))
+
+
+@bp.route("/aidatlar/yillik-plan/<int:plan_id>/ara-zam", methods=["POST"])
+@roles_required(ROLE_ADMIN)
+def update_annual_plan_raise(plan_id):
+    """Ara zam: yalnızca ödenmemiş gelecek ayların tutarını günceller; geçmiş ve ödenmiş aylara dokunmaz."""
+    sid = _site_id()
+    plan = query_one("SELECT * FROM due_plans WHERE id = ? AND site_id = ?", (plan_id, sid))
+    if plan is None:
+        flash("Yıllık aidat planı bulunamadı.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    amount_raw = request.form.get("new_amount", "").replace(",", ".").strip()
+    try:
+        new_amount = round(float(amount_raw), 2)
+        if new_amount <= 0:
+            raise ValueError
+    except ValueError:
+        flash("Lütfen geçerli bir yeni aidat tutarı girin.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    today_iso = today_str()
+    db = get_db()
+    try:
+        execute(
+            "UPDATE due_plans SET monthly_amount = ? WHERE id = ? AND site_id = ?",
+            (new_amount, plan_id, sid),
+            commit=False,
+        )
+        updated_rows = execute(
+            """
+            UPDATE dues
+            SET amount = ?
+            WHERE site_id = ?
+              AND due_plan_id = ?
+              AND COALESCE(is_one_time, 0) = 0
+              AND status != 'Ödendi'
+              AND due_date >= ?
+            """,
+            (new_amount, sid, plan_id, today_iso),
+            commit=False,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        flash("Ara zam uygulanırken hata oluştu.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    flash(
+        f"{plan.year} yılı planı güncellendi: {updated_rows} adet ödenmemiş gelecek dönem kaydına yeni tutar yansıtıldı (geçmiş ve ödenmiş aylar korundu).",
+        "success",
+    )
+    return redirect(url_for("admin.dues"))
+
+
+@bp.route("/aidatlar/ek-aidat", methods=["POST"])
+@roles_required(ROLE_ADMIN)
+def add_one_time_due():
+    """Tek seferlik ek aidat / demirbaş masrafı tanımlar."""
+    sid = _site_id()
+    description = request.form.get("description", "").strip()
+    amount_raw = request.form.get("amount", "").replace(",", ".").strip()
+    due_date = request.form.get("due_date", "").strip()
+    scope = request.form.get("scope", "all").strip()
+    apartment_id = request.form.get("apartment_id", "").strip()
+
+    if not description or not amount_raw or not due_date:
+        flash("Ek aidat açıklaması, tutar ve son ödeme tarihi zorunludur.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    try:
+        amount = round(float(amount_raw), 2)
+        if amount <= 0:
+            raise ValueError
+    except ValueError:
+        flash("Lütfen geçerli bir ek aidat tutarı girin.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    current_year = date.today().year
+    max_allowed_year = current_year + 1
+    if len(due_date) < 4 or not due_date[:4].isdigit() or not (current_year <= int(due_date[:4]) <= max_allowed_year):
+        flash(
+            f"Ek aidat son ödeme yılı yalnızca {current_year} veya {max_allowed_year} olabilir.",
+            "danger",
+        )
+        return redirect(url_for("admin.dues"))
+
+    year_prefix = due_date[:4]
+    first_word = re.sub(r"[^0-9A-Za-zÇĞİÖŞÜçğıöşü]+", "", description.split()[0])[:16] or "Masraf"
+    period_label = f"{year_prefix}-Ek-{first_word}"
+    initial_status = "Gecikmede" if due_date < today_str() else "Bekliyor"
+
+    if scope == "single":
+        if not apartment_id.isdigit():
+            flash("Tek daire seçimi için lütfen bir daire seçin.", "danger")
+            return redirect(url_for("admin.dues"))
+        apt = query_one("SELECT id FROM apartments WHERE id = ? AND site_id = ?", (int(apartment_id), sid))
+        if apt is None:
+            flash("Seçilen daire bu siteye ait değil.", "danger")
+            return redirect(url_for("admin.dues"))
+        target_apts = [apt]
+    elif scope == "all_occupied":
+        target_apts = query_all("SELECT id FROM apartments WHERE site_id = ? AND is_occupied = 1", (sid,))
+    else:
+        target_apts = query_all("SELECT id FROM apartments WHERE site_id = ?", (sid,))
+
+    if not target_apts:
+        flash("Ek aidat yansıtılacak hedef daire bulunamadı.", "warning")
+        return redirect(url_for("admin.dues"))
+
+    db = get_db()
+    try:
+        for apt in target_apts:
+            insert_returning_id(
+                """
+                INSERT INTO dues (
+                    site_id, apartment_id, due_plan_id, period, amount, due_date, status, is_one_time, description
+                )
+                VALUES (?, ?, NULL, ?, ?, ?, ?, 1, ?)
+                """,
+                (sid, apt.id, period_label, amount, due_date, initial_status, description),
+                commit=False,
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        flash("Tek seferlik ek aidat kaydedilirken hata oluştu.", "danger")
+        return redirect(url_for("admin.dues"))
+
+    flash(f"'{description}' tek seferlik ek aidatı {len(target_apts)} daireye yansıtıldı.", "success")
+    return redirect(url_for("admin.dues"))
 
 
 @bp.route("/aidatlar/pdf")
@@ -337,82 +598,6 @@ def dues_pdf():
     )
     filename = f"aidat_finans_raporu_{date.today().strftime('%Y%m%d')}.pdf"
     return send_file(pdf_buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
-
-
-@bp.route("/aidatlar/ekle", methods=["POST"])
-@roles_required(ROLE_ADMIN)
-def add_dues():
-    sid = _site_id()
-    scope = request.form.get("scope", "single")
-    apartment_id = request.form.get("apartment_id", "").strip()
-    period = request.form.get("period", "").strip()
-    amount_raw = request.form.get("amount", "").replace(",", ".").strip()
-    due_date = request.form.get("due_date", "").strip()
-
-    if not period or not due_date or not amount_raw:
-        flash("Dönem, tutar ve son ödeme tarihi alanları zorunludur.", "danger")
-        return redirect(url_for("admin.dues"))
-
-    try:
-        amount = round(float(amount_raw), 2)
-        if amount <= 0:
-            raise ValueError
-    except ValueError:
-        flash("Lütfen geçerli bir aidat tutarı girin.", "danger")
-        return redirect(url_for("admin.dues"))
-
-    initial_status = "Gecikmede" if due_date < date.today().strftime("%Y-%m-%d") else "Bekliyor"
-
-    if scope in ("all_occupied", "all"):
-        if scope == "all_occupied":
-            target_apts = query_all("SELECT id FROM apartments WHERE site_id = ? AND is_occupied = 1", (sid,))
-        else:
-            target_apts = query_all("SELECT id FROM apartments WHERE site_id = ?", (sid,))
-
-        added_count = 0
-        skipped_count = 0
-        for apt in target_apts:
-            exists = query_one(
-                "SELECT id FROM dues WHERE site_id = ? AND apartment_id = ? AND period = ?",
-                (sid, apt.id, period),
-            )
-            if exists:
-                skipped_count += 1
-                continue
-            insert_returning_id(
-                """
-                INSERT INTO dues (site_id, apartment_id, period, amount, due_date, status)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (sid, apt.id, period, amount, due_date, initial_status),
-            )
-            added_count += 1
-
-        if added_count > 0:
-            msg = f"{added_count} daireye toplu aidat borcu tanımlandı."
-            if skipped_count > 0:
-                msg += f" ({skipped_count} dairede bu dönem zaten mevcuttu.)"
-            flash(msg, "success")
-        else:
-            flash("Seçilen dönem için tüm hedef dairelerde aidat kaydı zaten mevcut veya hedef daire bulunamadı.", "warning")
-    else:
-        if not apartment_id.isdigit():
-            flash("Lütfen bir daire seçin.", "danger")
-            return redirect(url_for("admin.dues"))
-        apt = query_one("SELECT id FROM apartments WHERE id = ? AND site_id = ?", (int(apartment_id), sid))
-        if apt is None:
-            flash("Seçilen daire bu siteye ait değil.", "danger")
-            return redirect(url_for("admin.dues"))
-        insert_returning_id(
-            """
-            INSERT INTO dues (site_id, apartment_id, period, amount, due_date, status)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (sid, apt.id, period, amount, due_date, initial_status),
-        )
-        flash("Daire bazlı aidat kaydı başarıyla oluşturuldu.", "success")
-
-    return redirect(url_for("admin.dues"))
 
 
 @bp.route("/aidatlar/<int:due_id>/odendi", methods=["POST"])

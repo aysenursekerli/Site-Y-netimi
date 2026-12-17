@@ -115,11 +115,14 @@ def build_dues_pdf(
         status_style = ParagraphStyle(
             f"st_{d.id}", parent=cell_bold, textColor=STATUS_COLORS.get(d.status, NAVY)
         )
+        period_text = period_formatter(d.period)
+        if getattr(d, "is_one_time", False) and getattr(d, "description", None):
+            period_text = f"{period_text} ({d.description})"
         data.append(
             [
                 Paragraph(f"{d.block_name} · Daire {d.door_no}", cell_bold),
                 Paragraph(d.resident_name or "Sakin atanmamış", cell),
-                Paragraph(period_formatter(d.period), cell),
+                Paragraph(period_text, cell),
                 Paragraph(_money(d.amount), cell_right),
                 Paragraph(date_formatter(d.due_date), cell),
                 Paragraph(d.status, status_style),

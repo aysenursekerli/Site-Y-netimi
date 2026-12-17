@@ -5,7 +5,7 @@
 <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
   <div>
     <h1 class="h4 fw-bold mb-1">Aidat ve Finans Takibi</h1>
-    <p class="text-muted small mb-0">Daire bazlı veya tüm siteye toplu aidat borcu tanımlayın ve ödemeleri onaylayın.</p>
+    <p class="text-muted small mb-0">Yıllık otomatik aidat planı oluşturun, gelecek aylara ara zam uygulayın veya tek seferlik ek aidat yansıtın.</p>
   </div>
   <a href="{{ url_for('admin.dues_pdf', durum=status_filter or None, donem=period_filter or None, daire_id=apt_filter or None) }}" class="btn btn-soft-red btn-touch">
     <i class="bi bi-file-earmark-pdf-fill"></i> PDF Oluştur / Dışa Aktar
@@ -43,48 +43,131 @@
   </div>
 </div>
 
-{# ---------- YENİ AİDAT BORCU TANIMLA ---------- #}
+{# ---------- YILLIK PLAN, ARA ZAM & EK AİDAT SEKMELERİ ---------- #}
 <div class="surface-card p-3 p-md-4 mb-4">
-  <h2 class="h6 fw-bold mb-3"><i class="bi bi-plus-circle-fill text-success me-2"></i>Aidat Borcu Tanımla (Tekil veya Toplu)</h2>
-  <form method="post" action="{{ url_for('admin.add_dues') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="row g-3">
-      <div class="col-12 col-md-3">
-        <label class="form-label small fw-semibold">Kapsam</label>
-        <select name="scope" id="duesScopeSelect" class="form-select">
-          <option value="all_occupied">Tüm Dolu Dairelere Toplu</option>
-          <option value="all">Tüm Dairelere Toplu (Dolu + Boş)</option>
-          <option value="single">Tek Daire Seç</option>
-        </select>
-      </div>
-      <div class="col-12 col-md-3" id="singleAptWrapper">
-        <label class="form-label small fw-semibold">Daire</label>
-        <select name="apartment_id" class="form-select">
-          <option value="">Daire seçiniz...</option>
-          {% for apt in apartments %}
-            <option value="{{ apt.id }}">{{ apt.block_name }} - Kat {{ apt.floor }} - Daire {{ apt.door_no }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-12 col-md-2">
-        <label class="form-label small fw-semibold">Dönem (Ay/Yıl)</label>
-        <input type="month" name="period" class="form-control" value="{{ default_period }}" required>
-      </div>
-      <div class="col-12 col-md-2">
-        <label class="form-label small fw-semibold">Tutar (₺)</label>
-        <input type="number" step="0.01" min="1" name="amount" class="form-control" placeholder="2100.00" required>
-      </div>
-      <div class="col-12 col-md-2">
-        <label class="form-label small fw-semibold">Son Ödeme Tarihi</label>
-        <input type="date" name="due_date" class="form-control" value="{{ default_due_date }}" required>
-      </div>
-      <div class="col-12">
-        <button type="submit" class="btn btn-emerald btn-touch w-100 w-md-auto">
-          <i class="bi bi-check2-all"></i> Aidat Borcu Oluştur
-        </button>
-      </div>
+  <ul class="nav nav-pills gap-2 mb-3 pb-3 border-bottom" id="duesActionTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="btn btn-sm btn-emerald active" id="tab-annual" data-bs-toggle="pill" data-bs-target="#pane-annual" type="button" role="tab">
+        <i class="bi bi-calendar-check"></i> Yıllık Plan & Ara Zam
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="btn btn-sm btn-outline-secondary" id="tab-extra" data-bs-toggle="pill" data-bs-target="#pane-extra" type="button" role="tab">
+        <i class="bi bi-plus-square"></i> Tek Seferlik Ek Aidat
+      </button>
+    </li>
+  </ul>
+
+  <div class="tab-content">
+    {# --- TAB 1: YILLIK PLAN SİHİRBAZI & ARA ZAM --- #}
+    <div class="tab-pane fade show active" id="pane-annual" role="tabpanel">
+      <h2 class="h6 fw-bold mb-1"><i class="bi bi-calendar3 text-success me-2"></i>Yıllık Aidat Planlama Sihirbazı</h2>
+      <p class="small text-muted mb-3">Seçilen yılın 12 ayı için tüm dairelere otomatik tahakkuk oluşturulur.</p>
+
+      <form method="post" action="{{ url_for('admin.create_annual_plan') }}" class="row g-3 align-items-end mb-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-6 col-md-2">
+          <label class="form-label small fw-semibold">Yıl ({{ default_year }}–{{ default_year + 1 }})</label>
+          <input type="number" name="year" class="form-control tabular-nums" min="{{ default_year }}" max="{{ default_year + 1 }}" value="{{ default_year }}" required>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label small fw-semibold">Aylık Sabit Tutar (₺)</label>
+          <input type="number" step="0.01" min="1" name="monthly_amount" class="form-control tabular-nums" placeholder="2500.00" required>
+        </div>
+        <div class="col-6 col-md-2">
+          <label class="form-label small fw-semibold">Son Ödeme Günü</label>
+          <input type="number" name="due_day" class="form-control tabular-nums" min="1" max="31" value="20" required>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label small fw-semibold">Hedef Daireler</label>
+          <select name="scope" class="form-select">
+            <option value="all">Tüm Daireler</option>
+            <option value="all_occupied">Yalnızca Dolu Daireler</option>
+          </select>
+        </div>
+        <div class="col-12 col-md-2">
+          <button type="submit" class="btn btn-emerald w-100">
+            <i class="bi bi-check2-all"></i> Planı Oluştur
+          </button>
+        </div>
+      </form>
+
+      {# Aktif Yıllık Planlar & Ara Zam #}
+      {% if due_plans %}
+        <div class="pt-3 border-top">
+          <h3 class="h6 fw-bold mb-2"><i class="bi bi-graph-up-arrow text-warning me-2"></i>Tanımlı Yıllık Planlar & Ara Zam</h3>
+          <p class="small text-muted mb-3">Ara zam yalnızca <strong>ödenmemiş gelecek aylara</strong> yansıtılır; geçmiş ve ödenmiş aylar korunur.</p>
+          <div class="d-flex flex-column gap-2">
+            {% for plan in due_plans %}
+              <div class="p-3 rounded-3 border bg-light d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
+                <div>
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="badge bg-dark">{{ plan.year }} Yılı Planı</span>
+                    <span class="fw-bold tabular-nums">{{ plan.monthly_amount|tl }} / ay</span>
+                    <span class="badge-pill badge-neutral">Her ayın {{ plan.due_day }}. günü</span>
+                  </div>
+                  <div class="small text-muted">
+                    Güncellenebilir ödenmemiş gelecek tahakkuk: <strong>{{ plan.future_unpaid_count }}</strong> kayıt
+                  </div>
+                </div>
+                <form method="post" action="{{ url_for('admin.update_annual_plan_raise', plan_id=plan.id) }}" class="d-flex flex-column flex-sm-row gap-2 align-items-stretch">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="number" step="0.01" min="1" name="new_amount" class="form-control form-control-sm tabular-nums"
+                         style="min-width: 150px;" placeholder="Yeni tutar (₺)" required>
+                  <button type="submit" class="btn btn-sm btn-amber text-nowrap">
+                    <i class="bi bi-arrow-up-circle"></i> Ara Zam Uygula
+                  </button>
+                </form>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
     </div>
-  </form>
+
+    {# --- TAB 2: TEK SEFERLİK EK AİDAT (MASRAF / DEMİRBAŞ) --- #}
+    <div class="tab-pane fade" id="pane-extra" role="tabpanel">
+      <h2 class="h6 fw-bold mb-1"><i class="bi bi-tools text-warning me-2"></i>Tek Seferlik Ek Aidat / Demirbaş Masrafı</h2>
+      <p class="small text-muted mb-3">Asansör bakımı, dış cephe, peyzaj gibi özel masrafları tek tıkla dairelere yansıtın.</p>
+      <form method="post" action="{{ url_for('admin.add_one_time_due') }}" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-12 col-md-4">
+          <label class="form-label small fw-semibold">Açıklama / Masraf Adı</label>
+          <input type="text" name="description" class="form-control" placeholder="Örn: Asansör Halat Yenileme" required>
+        </div>
+        <div class="col-6 col-md-2">
+          <label class="form-label small fw-semibold">Tutar (₺)</label>
+          <input type="number" step="0.01" min="1" name="amount" class="form-control tabular-nums" placeholder="1500.00" required>
+        </div>
+        <div class="col-6 col-md-2">
+          <label class="form-label small fw-semibold">Son Ödeme Tarihi</label>
+          <input type="date" name="due_date" class="form-control" value="{{ default_due_date }}" required>
+        </div>
+        <div class="col-12 col-md-2">
+          <label class="form-label small fw-semibold">Kapsam</label>
+          <select name="scope" id="extraDueScopeSelect" class="form-select">
+            <option value="all">Tüm Daireler</option>
+            <option value="all_occupied">Dolu Daireler</option>
+            <option value="single">Tek Daire</option>
+          </select>
+        </div>
+        <div class="col-12 col-md-2 d-none" id="extraSingleAptWrapper">
+          <label class="form-label small fw-semibold">Daire</label>
+          <select name="apartment_id" class="form-select">
+            <option value="">Seçiniz...</option>
+            {% for apt in apartments %}
+              <option value="{{ apt.id }}">{{ apt.block_name }} D:{{ apt.door_no }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12">
+          <button type="submit" class="btn btn-emerald btn-touch w-100 w-md-auto">
+            <i class="bi bi-plus-circle"></i> Ek Aidat Yansıt
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 </div>
 
 {# ---------- FİLTRELEME ---------- #}
@@ -131,7 +214,7 @@
       <thead>
         <tr>
           <th>Daire & Sakin</th>
-          <th>Dönem</th>
+          <th>Dönem / Açıklama</th>
           <th>Tutar</th>
           <th>Son Ödeme</th>
           <th>Durum</th>
@@ -145,7 +228,17 @@
               <div class="fw-bold">{{ d.block_name }} · Daire {{ d.door_no }}</div>
               <small class="text-muted">{{ d.resident_name or "Sakin atanmamış" }}</small>
             </td>
-            <td class="fw-semibold text-nowrap">{{ d.period|period_tr }}</td>
+            <td>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="fw-semibold text-nowrap">{{ d.period|period_tr }}</span>
+                {% if d.is_one_time %}
+                  <span class="badge-pill badge-pending">Ek Aidat</span>
+                {% endif %}
+              </div>
+              {% if d.description %}
+                <small class="text-muted">{{ d.description }}</small>
+              {% endif %}
+            </td>
             <td class="fw-bold text-nowrap">{{ d.amount|tl }}</td>
             <td class="text-nowrap">
               <div>{{ d.due_date|date_tr }}</div>
@@ -184,4 +277,32 @@
     </table>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    const extraScope = document.getElementById('extraDueScopeSelect');
+    const extraAptWrap = document.getElementById('extraSingleAptWrapper');
+    if (extraScope && extraAptWrap) {
+      const sync = () => {
+        const isSingle = extraScope.value === 'single';
+        extraAptWrap.classList.toggle('d-none', !isSingle);
+        const sel = extraAptWrap.querySelector('select');
+        if (sel) sel.required = isSingle;
+      };
+      extraScope.addEventListener('change', sync);
+      sync();
+    }
+    const tabBtns = document.querySelectorAll('#duesActionTabs button[data-bs-toggle="pill"]');
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('shown.bs.tab', () => {
+        tabBtns.forEach((b) => {
+          b.classList.toggle('btn-emerald', b === btn);
+          b.classList.toggle('btn-outline-secondary', b !== btn);
+        });
+      });
+    });
+  })();
+</script>
 {% endblock %}

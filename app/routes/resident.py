@@ -1,3 +1,4 @@
+from datetime import date
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 
 from app.auth_utils import roles_required, save_ticket_photo
@@ -97,6 +98,8 @@ def dashboard():
 @bp.route("/aidatlarim")
 @roles_required(ROLE_RESIDENT)
 def my_dues():
+    from app import TURKISH_MONTHS
+
     sid = _site_id()
     sync_overdue_dues(sid)
     apt_id = g.user.apartment_id
@@ -105,7 +108,7 @@ def my_dues():
         """
         SELECT * FROM dues
         WHERE site_id = ? AND apartment_id = ?
-        ORDER BY period DESC, id DESC
+        ORDER BY due_date DESC, id DESC
         """,
         (sid, apt_id),
     )
@@ -122,10 +125,44 @@ def my_dues():
         (sid, apt_id),
     )
 
+    # Mevcut yılları çıkar ve seçili yıl için 12 aylık takvimi hazırla
+    available_years = {date.today().year}
+    monthly_by_period = {}
+    one_time_dues = []
+
+    for d in dues_list:
+        if d.is_one_time:
+            one_time_dues.append(d)
+        else:
+            p = str(d.period or "")
+            if len(p) >= 4 and p[:4].isdigit():
+                available_years.add(int(p[:4]))
+            monthly_by_period[p] = d
+
+    sorted_years = sorted(available_years, reverse=True)
+    year_param = request.args.get("yil", "").strip()
+    selected_year = int(year_param) if year_param.isdigit() and int(year_param) in available_years else sorted_years[0]
+
+    monthly_calendar = []
+    for m in range(1, 13):
+        p_key = f"{selected_year}-{m:02d}"
+        monthly_calendar.append(
+            {
+                "month_no": m,
+                "month_name": TURKISH_MONTHS[m],
+                "period": p_key,
+                "due": monthly_by_period.get(p_key),
+            }
+        )
+
     return render_template(
         "resident/dues.html",
         dues_list=dues_list,
         totals=totals,
+        sorted_years=sorted_years,
+        selected_year=selected_year,
+        monthly_calendar=monthly_calendar,
+        one_time_dues=one_time_dues,
     )
 
 

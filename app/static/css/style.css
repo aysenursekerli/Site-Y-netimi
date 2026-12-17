@@ -742,3 +742,190 @@ body.has-bottom-nav .app-main {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-stone);
 }
+
+/* ---------- 12 Aylık Takvim Kartları & Sakin Eşleşme Kutusu ---------- */
+.month-due-card {
+  background-color: var(--bg-card);
+  border-color: var(--border-stone) !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.month-due-card.month-paid {
+  border-left: 3px solid var(--sage-600) !important;
+}
+
+.month-due-card.month-pending {
+  border-left: 3px solid var(--wheat-500) !important;
+}
+
+.month-due-card.month-overdue {
+  border-left: 3px solid var(--terra-500) !important;
+}
+
+.month-due-card.month-empty {
+  background-color: var(--bg-subtle);
+  opacity: 0.78;
+}
+
+.resident-match-box {
+  background-color: var(--sage-100);
+  border-color: var(--sage-border) !important;
+}
+
+.theme-toggle-btn {
+  border: 1px solid var(--border-stone);
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  border-radius: var(--radius-sm);
+  padding: 0.36rem 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  background-color: var(--sage-50);
+  border-color: var(--sage-600);
+  color: var(--sage-600);
+}
+
+/* ---------- KOYU MOD (DARK MODE — ADAÇAYI ORMANI UYUMLU) ---------- */
+html[data-bs-theme="dark"] {
+  --sage-700: #5A9E75;
+  --sage-600: #447D5B;
+  --sage-100: rgba(68, 125, 91, 0.24);
+  --sage-50: rgba(68, 125, 91, 0.18);
+  --sage-border: #335240;
+
+  --wheat-600: #E0BC73;
+  --wheat-500: #D9B368;
+  --wheat-100: rgba(217, 179, 104, 0.18);
+  --wheat-800: #ECCE8A;
+  --wheat-border: #594A2A;
+
+  --terra-600: #D97E56;
+  --terra-500: #C86D44;
+  --terra-100: rgba(200, 109, 68, 0.2);
+  --terra-800: #EE9B77;
+  --terra-border: #5C3424;
+
+  --bg-page: #14221A;
+  --bg-card: #1D2B22;
+  --bg-subtle: #222E26;
+  --border-stone: #2D3F34;
+  --border-row: #26362C;
+  --border-input: #364B3E;
+
+  --text-main: #E6EBE6;
+  --text-muted: #A3B5A9;
+  --text-subtle: #7A9182;
+
+  --bs-body-bg: #14221A;
+  --bs-body-color: #E6EBE6;
+  --bs-border-color: #2D3F34;
+}
+
+html[data-bs-theme="dark"] body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+}
+
+html[data-bs-theme="dark"] .bg-white {
+  background-color: var(--bg-card) !important;
+}
+
+html[data-bs-theme="dark"] .form-control,
+html[data-bs-theme="dark"] .form-select {
+  background-color: #16231B;
+  border-color: var(--border-input);
+  color: var(--text-main);
+}
+
+html[data-bs-theme="dark"] .form-control::placeholder {
+  color: var(--text-subtle);
+}
+
+html[data-bs-theme="dark"] .form-control:focus,
+html[data-bs-theme="dark"] .form-select:focus {
+  background-color: #16231B;
+  border-color: var(--sage-700);
+  box-shadow: 0 0 0 3px rgba(90, 158, 117, 0.22);
+}
+
+html[data-bs-theme="dark"] .entry-toggle-btn {
+  background-color: #16231B;
+  border-color: var(--border-stone);
+  color: var(--text-muted);
+}
+
+html[data-bs-theme="dark"] .btn-check:checked + .entry-toggle-btn {
+  border-color: var(--sage-700);
+  background-color: var(--sage-50);
+  color: #E6EBE6;
+}
+
+html[data-bs-theme="dark"] .btn-outline-secondary {
+  background-color: #1D2B22;
+  border-color: var(--border-input);
+  color: var(--text-main);
+}
+
+html[data-bs-theme="dark"] .btn-outline-secondary:hover {
+  background-color: #25362B;
+  border-color: var(--sage-600);
+  color: #FFFFFF;
+}
+
+html[data-bs-theme="dark"] .plate-tag {
+  background-color: #16231B;
+  border-color: #4D6B59;
+  color: #E6EBE6;
+}
+
+html[data-bs-theme="dark"] .table-clean {
+  --bs-table-bg: transparent;
+  --bs-table-color: #E6EBE6;
+}
+
+html[data-bs-theme="dark"] .table-clean thead th {
+  background-color: #16231B;
+  color: var(--text-muted);
+}
+
+html[data-bs-theme="dark"] .table-clean tbody tr:hover {
+  background-color: rgba(68, 125, 91, 0.12);
+}
+
+html[data-bs-theme="dark"] .badge-paid,
+html[data-bs-theme="dark"] .badge-resolved,
+html[data-bs-theme="dark"] .badge-inside,
+html[data-bs-theme="dark"] .badge-active,
+html[data-bs-theme="dark"] .text-success,
+html[data-bs-theme="dark"] .text-primary {
+  color: #8CD3A9 !important;
+}
+
+html[data-bs-theme="dark"] .nav-side-link.active,
+html[data-bs-theme="dark"] .nav-side-link.active i {
+  color: #8CD3A9;
+}
+
+html[data-bs-theme="dark"] .btn-emerald:disabled,
+html[data-bs-theme="dark"] .btn-navy:disabled {
+  background-color: #2A4335;
+  border-color: #2A4335;
+  color: #8EA396;
+}
+
+html[data-bs-theme="dark"] .btn-amber {
+  color: #14221A;
+}
+
+html[data-bs-theme="dark"] .btn-close {
+  filter: invert(1) grayscale(100%) brightness(180%);
+}
+

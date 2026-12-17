@@ -6,7 +6,7 @@
   <h1 class="h4 fw-bold mb-1">Aidatlarım</h1>
   <p class="text-muted small mb-0">
     {% if current_user.block_name %}
-      {{ current_user.block_name }} · Daire {{ current_user.door_no }} dairesine ait geçmiş ve güncel dönem aidat kayıtları.
+      {{ current_user.block_name }} · Daire {{ current_user.door_no }} dairesine ait 12 aylık aidat takvimi ve ek aidat kayıtları.
     {% else %}
       Dairenize ait aidat kayıtları.
     {% endif %}
@@ -43,12 +43,105 @@
   </div>
 </div>
 
-{# ---------- MOBİL KART + MASAÜSTÜ TABLO GÖRÜNÜMÜ ---------- #}
+{# ---------- 12 AYLIK YILLIK AİDAT TAKVİMİ ---------- #}
+<div class="surface-card p-3 p-md-4 mb-4">
+  <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mb-3">
+    <div>
+      <h2 class="h6 fw-bold mb-0"><i class="bi bi-calendar3 text-success me-2"></i>{{ selected_year }} Yılı 12 Aylık Aidat Takvimi</h2>
+      <small class="text-muted">Aylık düzenli aidat ödemelerinizin yıllık özeti</small>
+    </div>
+    <div class="d-flex flex-wrap gap-1">
+      {% for yr in sorted_years %}
+        <a href="{{ url_for('resident.my_dues', yil=yr) }}"
+           class="btn btn-sm {% if yr == selected_year %}btn-emerald{% else %}btn-outline-secondary{% endif %} tabular-nums">
+          {{ yr }}
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="row g-2">
+    {% for item in monthly_calendar %}
+      {% set d = item.due %}
+      <div class="col-6 col-sm-4 col-lg-3">
+        <div class="p-3 rounded-3 border h-100 d-flex flex-column justify-content-between month-due-card {% if d and d.status == 'Ödendi' %}month-paid{% elif d and d.status == 'Gecikmede' %}month-overdue{% elif d %}month-pending{% else %}month-empty{% endif %}">
+          <div class="d-flex align-items-center justify-content-between gap-1 mb-2">
+            <span class="fw-bold small">{{ item.month_name }}</span>
+            {% if d %}
+              {% if d.status == 'Ödendi' %}
+                <span class="badge-pill badge-paid"><i class="bi bi-check-lg"></i> Ödendi</span>
+              {% elif d.status == 'Bekliyor' %}
+                <span class="badge-pill badge-pending"><i class="bi bi-clock"></i> Bekliyor</span>
+              {% else %}
+                <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle"></i> Gecikmede</span>
+              {% endif %}
+            {% else %}
+              <span class="badge-pill badge-neutral">—</span>
+            {% endif %}
+          </div>
+
+          {% if d %}
+            <div class="fw-bold tabular-nums mb-1">{{ d.amount|tl }}</div>
+            <div class="text-muted" style="font-size: 0.74rem;">
+              {% if d.paid_at %}
+                Ödeme: {{ d.paid_at|date_tr }}
+              {% else %}
+                Son Ödeme: {{ d.due_date|date_tr }}
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="small text-muted">Tahakkuk yok</div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+{# ---------- TEK SEFERLİK EK AİDATLAR (MASRAF / DEMİRBAŞ) ---------- #}
+{% if one_time_dues %}
+  <div class="surface-card p-3 p-md-4 mb-4">
+    <h2 class="h6 fw-bold mb-3"><i class="bi bi-tools text-warning me-2"></i>Tek Seferlik Ek Aidatlar ({{ one_time_dues|length }})</h2>
+    <div class="d-flex flex-column gap-2">
+      {% for ed in one_time_dues %}
+        <div class="p-3 rounded-3 border bg-light d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
+          <div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+              <span class="fw-bold">{{ ed.description or ed.period }}</span>
+              <span class="badge-pill badge-pending">Ek Aidat</span>
+            </div>
+            <div class="small text-muted">
+              Son Ödeme: {{ ed.due_date|date_tr }}
+              {% if ed.paid_at %} · Ödendi: {{ ed.paid_at|date_tr }}{% endif %}
+            </div>
+          </div>
+          <div class="d-flex align-items-center gap-3">
+            <span class="fs-6 fw-bold tabular-nums">{{ ed.amount|tl }}</span>
+            {% if ed.status == 'Ödendi' %}
+              <span class="badge-pill badge-paid"><i class="bi bi-check-circle-fill"></i> Ödendi</span>
+            {% elif ed.status == 'Bekliyor' %}
+              <span class="badge-pill badge-pending"><i class="bi bi-clock-fill"></i> Bekliyor</span>
+            {% else %}
+              <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle-fill"></i> Gecikmede</span>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}
+
+{# ---------- TÜM AİDAT GEÇMİŞİ (TABLO & MOBİL KART) ---------- #}
+<h2 class="h6 fw-bold mb-3">Tüm Ödeme Geçmişi ({{ dues_list|length }})</h2>
+
 <div class="d-md-none d-flex flex-column gap-3">
   {% for d in dues_list %}
     <div class="surface-card p-3">
       <div class="d-flex align-items-center justify-content-between mb-2">
-        <span class="fw-bold">{{ d.period|period_tr }}</span>
+        <div>
+          <span class="fw-bold">{{ d.period|period_tr }}</span>
+          {% if d.is_one_time %}<span class="badge-pill badge-pending ms-1">Ek Aidat</span>{% endif %}
+        </div>
         {% if d.status == 'Ödendi' %}
           <span class="badge-pill badge-paid"><i class="bi bi-check-circle-fill"></i> Ödendi</span>
         {% elif d.status == 'Bekliyor' %}
@@ -57,6 +150,9 @@
           <span class="badge-pill badge-overdue"><i class="bi bi-exclamation-circle-fill"></i> Gecikmede</span>
         {% endif %}
       </div>
+      {% if d.description %}
+        <div class="small text-muted mb-1">{{ d.description }}</div>
+      {% endif %}
       <div class="fs-5 fw-bold mb-2">{{ d.amount|tl }}</div>
       <div class="small text-muted d-flex justify-content-between">
         <span>Son Ödeme: {{ d.due_date|date_tr }}</span>
@@ -75,7 +171,7 @@
     <table class="table table-clean align-middle mb-0">
       <thead>
         <tr>
-          <th>Dönem</th>
+          <th>Dönem / Açıklama</th>
           <th>Tutar</th>
           <th>Son Ödeme Tarihi</th>
           <th>Ödeme Tarihi</th>
@@ -85,7 +181,13 @@
       <tbody>
         {% for d in dues_list %}
           <tr>
-            <td class="fw-bold">{{ d.period|period_tr }}</td>
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                <span class="fw-bold">{{ d.period|period_tr }}</span>
+                {% if d.is_one_time %}<span class="badge-pill badge-pending">Ek Aidat</span>{% endif %}
+              </div>
+              {% if d.description %}<small class="text-muted">{{ d.description }}</small>{% endif %}
+            </td>
             <td class="fw-bold">{{ d.amount|tl }}</td>
             <td>{{ d.due_date|date_tr }}</td>
             <td>{{ d.paid_at|dt_tr }}</td>

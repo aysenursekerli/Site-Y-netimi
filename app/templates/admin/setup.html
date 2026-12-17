@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Site İlk Kurulumu — Site Yönetim Sistemi</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('apartis-theme');
+        var theme = (saved === 'dark' || saved === 'light')
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-bs-theme', theme);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -24,12 +35,17 @@
           <p class="small text-muted mb-0">Merhaba {{ current_user.first_name }} {{ current_user.last_name }}, sitenizi birkaç saniyede oluşturun.</p>
         </div>
       </div>
-      <form method="post" action="{{ url_for('auth.logout') }}" class="m-0">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Çıkış Yap">
-          <i class="bi bi-box-arrow-right"></i> Çıkış
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="theme-toggle-btn" data-theme-toggle aria-label="Tema Değiştir">
+          <i class="bi bi-moon-stars" data-theme-icon></i>
         </button>
-      </form>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="m-0">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sm btn-outline-secondary" title="Çıkış Yap">
+            <i class="bi bi-box-arrow-right"></i> Çıkış
+          </button>
+        </form>
+      </div>
     </div>
 
     <div class="p-4">
@@ -145,5 +161,6 @@
     }
   })();
 </script>
+<script src="{{ url_for('static', filename='js/dark-mode.js') }}"></script>
 </body>
 </html>

@@ -22,21 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncPlateVisibility();
   });
 
-  // 2. Yönetici aidat ekleme: Tek daire / Toplu seçim toggle
-  const duesScopeSelect = document.getElementById('duesScopeSelect');
-  const singleAptWrapper = document.getElementById('singleAptWrapper');
-  if (duesScopeSelect && singleAptWrapper) {
-    const syncDuesScope = () => {
-      const isSingle = duesScopeSelect.value === 'single';
-      singleAptWrapper.classList.toggle('d-none', !isSingle);
-      const aptSelect = singleAptWrapper.querySelector('select');
-      if (aptSelect) aptSelect.required = isSingle;
-    };
-    duesScopeSelect.addEventListener('change', syncDuesScope);
-    syncDuesScope();
-  }
-
-  // 3. Yönetici kullanıcı ekleme: Sakin seçiliyse daire zorunlu
+  // 2. Yönetici kullanıcı ekleme: Sakin seçiliyse daire zorunlu
   const userRoleSelect = document.getElementById('userRoleSelect');
   const userAptWrapper = document.getElementById('userAptWrapper');
   if (userRoleSelect && userAptWrapper) {

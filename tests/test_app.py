@@ -198,20 +198,21 @@ class SiteYonetimTestCase(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 200, f"Failed: {url}")
 
         dues_page = self.client.get("/admin/aidatlar")
+        self.assertNotIn("Dönemlik / Tekil Borç", dues_page.data.decode("utf-8"))
         token = extract_csrf(dues_page.data)
         res = self.client.post(
-            "/admin/aidatlar/ekle",
+            "/admin/aidatlar/ek-aidat",
             data={
                 "csrf_token": token,
                 "scope": "all_occupied",
-                "period": "2027-01",
-                "amount": "2500",
+                "description": "Kazan Bakımı",
+                "amount": "500",
                 "due_date": "2027-01-20",
             },
             follow_redirects=True,
         )
         self.assertEqual(res.status_code, 200)
-        self.assertIn("toplu aidat borcu tanımlandı".encode("utf-8"), res.data)
+        self.assertIn("Kazan Bakımı".encode("utf-8"), res.data)
         self.logout()
 
         # Staff takes a ticket in-progress and resolves it
@@ -552,6 +553,91 @@ class SiteYonetimTestCase(unittest.TestCase):
         self.assertIn("Kayıtlı Daireler (20)", ua1)
         self.assertNotIn("Deniz Akın", ua1)
         self.assertNotIn("Çamlık Evleri Sitesi", ua1)
+
+    def test_annual_due_plan_midyear_raise_and_one_time_dues(self):
+        self.login("admin", "Admin123!")
+        page = self.client.get("/admin/aidatlar")
+        html = page.data.decode("utf-8")
+        # Dark Mode toggle ve dark-mode.js sayfada bulunmalı
+        self.assertIn("data-theme-toggle", html)
+        self.assertIn("dark-mode.js", html)
+        token = extract_csrf(page.data)
+
+        # Geçmiş yıl veya 1 yıldan uzak gelecek yıl (ör. 2028) reddedilmeli
+        res_far = self.client.post(
+            "/admin/aidatlar/yillik-plan",
+            data={"csrf_token": token, "year": "2028", "monthly_amount": "2500", "due_day": "20", "scope": "all"},
+            follow_redirects=True,
+        )
+        self.assertIn("içinde bulunulan yıl", res_far.data.decode("utf-8"))
+        self.assertIsNone(self._db("SELECT id FROM due_plans WHERE site_id = 1 AND year = 2028"))
+
+        # 1. 2027 Yıllık Plan oluştur (20 daire x 12 ay = 240 tahakkuk)
+        res_plan = self.client.post(
+            "/admin/aidatlar/yillik-plan",
+            data={"csrf_token": token, "year": "2027", "monthly_amount": "2500", "due_day": "20", "scope": "all"},
+            follow_redirects=True,
+        )
+        self.assertEqual(res_plan.status_code, 200)
+        self.assertIn("240 aylık tahakkuk", res_plan.data.decode("utf-8"))
+        plan = self._db("SELECT * FROM due_plans WHERE site_id = 1 AND year = 2027")
+        self.assertIsNotNone(plan)
+
+        # Aynı yıl için ikinci plan engellenmeli (UNIQUE(site_id, year))
+        res_dup = self.client.post(
+            "/admin/aidatlar/yillik-plan",
+            data={"csrf_token": token, "year": "2027", "monthly_amount": "2600", "due_day": "20", "scope": "all"},
+            follow_redirects=True,
+        )
+        self.assertIn("zaten aktif bir yıllık aidat planı mevcut", res_dup.data.decode("utf-8"))
+
+        # 2. A Blok Daire 1 için 2027-01 aidatını Ödendi yap, ardından Ara Zam (3000 TL) uygula
+        jan_due = self._db(
+            "SELECT id FROM dues WHERE site_id = 1 AND apartment_id = 1 AND period = '2027-01'"
+        )
+        self.client.post(f"/admin/aidatlar/{jan_due.id}/odendi", data={"csrf_token": token})
+
+        res_raise = self.client.post(
+            f"/admin/aidatlar/yillik-plan/{plan.id}/ara-zam",
+            data={"csrf_token": token, "new_amount": "3000"},
+            follow_redirects=True,
+        )
+        self.assertEqual(res_raise.status_code, 200)
+        self.assertIn("Ara Zam", res_raise.data.decode("utf-8"))
+
+        # Ödenmiş 2027-01 tutarı 2500 kalmalı, ödenmemiş gelecek 2027-02 tutarı 3000 olmalı
+        jan_after = self._db("SELECT amount, status FROM dues WHERE id = ?", (jan_due.id,))
+        feb_after = self._db(
+            "SELECT amount, status FROM dues WHERE site_id = 1 AND apartment_id = 1 AND period = '2027-02'"
+        )
+        self.assertEqual(float(jan_after.amount), 2500.0)
+        self.assertEqual(jan_after.status, "Ödendi")
+        self.assertEqual(float(feb_after.amount), 3000.0)
+
+        # 3. Tek seferlik ek aidat (Masraf / Demirbaş)
+        res_extra = self.client.post(
+            "/admin/aidatlar/ek-aidat",
+            data={
+                "csrf_token": token,
+                "description": "Asansör Halat Yenileme",
+                "amount": "1500",
+                "due_date": "2027-03-15",
+                "scope": "all",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(res_extra.status_code, 200)
+        self.assertIn("Asansör Halat Yenileme", res_extra.data.decode("utf-8"))
+        self.logout()
+
+        # 4. Site sakini 12 aylık takvimde 2027 planını ve tek seferlik ek aidatı görmeli
+        self.login("sakin1", "Sakin123!")
+        sakin_html = self.client.get("/sakin/aidatlarim?yil=2027").data.decode("utf-8")
+        self.assertIn("2027 Yılı 12 Aylık Aidat Takvimi", sakin_html)
+        self.assertIn("Tek Seferlik Ek Aidatlar", sakin_html)
+        self.assertIn("Asansör Halat Yenileme", sakin_html)
+        self.assertIn("3.000,00 ₺", sakin_html)
+        self.assertIn("2.500,00 ₺", sakin_html)
 
 
 if __name__ == "__main__":
