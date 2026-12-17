@@ -639,6 +639,29 @@ class SiteYonetimTestCase(unittest.TestCase):
         self.assertIn("3.000,00 ₺", sakin_html)
         self.assertIn("2.500,00 ₺", sakin_html)
 
+    def test_login_switches_account_without_logout(self):
+        # 1. Admin olarak giriş yap (çıkış yapmadan!)
+        res_admin = self.login("admin", "Admin123!")
+        self.assertEqual(res_admin.status_code, 302)
+        self.assertTrue(res_admin.headers["Location"].endswith("/admin/"))
+
+        # 2. Çıkış yapmadan doğrudan /login ekranına gidip sakin1 ile giriş yap
+        login_page = self.client.get("/login")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn("no-store", login_page.headers.get("Cache-Control", ""))
+        token = extract_csrf(login_page.data)
+
+        res_sakin = self.client.post(
+            "/login",
+            data={"csrf_token": token, "identifier": "sakin1", "password": "Sakin123!"},
+            follow_redirects=False,
+        )
+        # Eski admin paneline değil, yeni kullanıcı olan sakin1'in (/sakin/) paneline yönlenmeli!
+        self.assertEqual(res_sakin.status_code, 302)
+        self.assertTrue(res_sakin.headers["Location"].endswith("/sakin/"))
+        self.assertEqual(self.client.get("/sakin/").status_code, 200)
+        self.assertEqual(self.client.get("/admin/").status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

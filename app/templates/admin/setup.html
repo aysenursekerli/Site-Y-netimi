@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Site İlk Kurulumu — Site Yönetim Sistemi</title>
+  <link rel="icon" type="image/jpeg" href="{{ url_for('static', filename='img/logo.jpg') }}">
   <script>
     (function () {
       try {
@@ -27,8 +28,8 @@
   <div class="surface-card w-100" style="max-width: 600px; overflow: hidden;">
     <div class="login-header text-start d-flex align-items-center justify-content-between gap-3">
       <div class="d-flex align-items-center gap-3">
-        <div class="brand-badge" style="width:46px;height:46px;font-size:1.3rem;">
-          <i class="bi bi-building-add"></i>
+        <div class="brand-badge" style="width:46px;height:46px;">
+          <img src="{{ url_for('static', filename='img/logo.jpg') }}" alt="Logo" class="brand-logo-img">
         </div>
         <div>
           <h1 class="h5 fw-bold mb-0">Site İlk Kurulum Sihirbazı</h1>

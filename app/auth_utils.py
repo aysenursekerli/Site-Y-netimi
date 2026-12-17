@@ -67,7 +67,7 @@ def enforce_site_setup():
     """Kurulumu tamamlanmamış yöneticiyi yalnızca ilk kurulum sihirbazına yönlendirir."""
     if g.user is None:
         return None
-    if request.endpoint in (None, "static", "auth.logout", "admin.setup"):
+    if request.endpoint in (None, "static", "auth.login", "auth.logout", "admin.setup"):
         return None
     if needs_site_setup(g.user):
         return redirect(url_for("admin.setup"))

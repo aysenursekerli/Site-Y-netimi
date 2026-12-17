@@ -175,14 +175,23 @@ body.has-bottom-nav .app-main {
   width: 38px;
   height: 38px;
   border-radius: var(--radius-base);
-  background-color: var(--sage-50);
-  border: 1px solid var(--sage-border);
+  background-color: #FFFFFF;
+  border: 1px solid var(--border-stone);
   color: var(--sage-600);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 1.1rem;
   flex-shrink: 0;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .sidebar-divider {
@@ -688,31 +697,153 @@ body.has-bottom-nav .app-main {
   border-color: var(--border-stone) !important;
 }
 
-/* ---------- Login Page (Serene Alabaster & Forest Sage) ---------- */
+/* ---------- Login Page (Serene Alabaster & Forest Sage + Noticeable Soft Animations) ---------- */
 .login-shell {
+  position: relative;
   min-height: 100vh;
-  background-color: var(--bg-page);
+  background: linear-gradient(135deg, #EFECE2 0%, #E7F0EA 48%, #F6ECD9 100%);
+  background-size: 220% 220%;
+  animation: loginBgWash 14s ease-in-out infinite;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 1.25rem;
-}
-
-.login-card {
-  width: 100%;
-  max-width: 430px;
-  background-color: var(--bg-card);
-  border-radius: var(--radius-base);
-  border: 1px solid var(--border-stone);
   overflow: hidden;
 }
 
+@keyframes loginBgWash {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.login-bg-orbs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.login-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(44px);
+  opacity: 0.78;
+  will-change: transform;
+}
+
+.login-orb-1 {
+  width: 440px;
+  height: 440px;
+  top: -110px;
+  left: -80px;
+  background: radial-gradient(circle, rgba(45, 90, 65, 0.42) 0%, rgba(45, 90, 65, 0.14) 55%, rgba(45, 90, 65, 0) 78%);
+  animation: orbFloatA 10s ease-in-out infinite alternate;
+}
+
+.login-orb-2 {
+  width: 460px;
+  height: 460px;
+  bottom: -120px;
+  right: -80px;
+  background: radial-gradient(circle, rgba(217, 179, 104, 0.56) 0%, rgba(217, 179, 104, 0.2) 55%, rgba(217, 179, 104, 0) 78%);
+  animation: orbFloatB 12s ease-in-out infinite alternate;
+}
+
+.login-orb-3 {
+  width: 320px;
+  height: 320px;
+  top: 28%;
+  right: 8%;
+  background: radial-gradient(circle, rgba(200, 109, 68, 0.34) 0%, rgba(200, 109, 68, 0.12) 55%, rgba(200, 109, 68, 0) 78%);
+  animation: orbFloatC 9s ease-in-out infinite alternate;
+}
+
+@keyframes orbFloatA {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(85px, 65px) scale(1.14); }
+}
+
+@keyframes orbFloatB {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(-85px, -60px) scale(1.16); }
+}
+
+@keyframes orbFloatC {
+  0% { transform: translate(0, 0) scale(0.92); }
+  100% { transform: translate(-65px, 70px) scale(1.12); }
+}
+
+@keyframes loginCardReveal {
+  0% { opacity: 0; transform: translateY(16px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes logoSoftFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes accentShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.login-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 440px;
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: var(--radius-base);
+  border: 1px solid rgba(230, 226, 216, 0.9);
+  box-shadow: 0 18px 42px rgba(45, 90, 65, 0.1);
+  overflow: hidden;
+  animation: loginCardReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-card::before {
+  content: '';
+  display: block;
+  height: 4px;
+  width: 100%;
+  background: linear-gradient(90deg, var(--sage-600), var(--wheat-500), var(--terra-500), var(--sage-600));
+  background-size: 240% 100%;
+  animation: accentShift 6s ease infinite;
+}
+
 .login-header {
-  background-color: var(--sage-50);
+  background: linear-gradient(180deg, rgba(235, 242, 238, 0.9) 0%, rgba(255, 255, 255, 0.85) 100%);
   color: var(--text-main);
-  padding: 1.65rem 1.5rem;
+  padding: 1.75rem 1.5rem 1.35rem;
   text-align: center;
   border-bottom: 1px solid var(--border-stone);
+}
+
+.login-logo-wrap {
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 0.9rem;
+  border-radius: 14px;
+  background-color: #FFFFFF;
+  border: 1px solid var(--sage-border);
+  padding: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 22px rgba(45, 90, 65, 0.14);
+  animation: logoSoftFloat 4.2s ease-in-out infinite;
+}
+
+.login-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .login-header h1 {
@@ -726,13 +857,45 @@ body.has-bottom-nav .app-main {
   padding: 0.55rem 0.7rem;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
   width: 100%;
 }
 
 .demo-chip:hover {
   border-color: var(--sage-600);
   background-color: var(--sage-50);
+  transform: translateY(-1px);
+}
+
+html[data-bs-theme="dark"] .login-shell {
+  background: linear-gradient(135deg, #121F18 0%, #182B20 50%, #242119 100%);
+  background-size: 220% 220%;
+}
+
+html[data-bs-theme="dark"] .login-card {
+  background-color: rgba(29, 43, 34, 0.92);
+  border-color: var(--border-stone);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
+}
+
+html[data-bs-theme="dark"] .login-header {
+  background: linear-gradient(180deg, rgba(68, 125, 91, 0.22) 0%, rgba(29, 43, 34, 0.85) 100%);
+}
+
+html[data-bs-theme="dark"] .login-logo-wrap,
+html[data-bs-theme="dark"] .brand-badge {
+  background-color: #F8F6F0;
+  border-color: var(--sage-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-shell,
+  .login-orb,
+  .login-card,
+  .login-card::before,
+  .login-logo-wrap {
+    animation: none !important;
+  }
 }
 
 .ticket-thumb {

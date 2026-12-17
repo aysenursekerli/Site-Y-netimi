@@ -29,9 +29,6 @@ def index():
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
-    if g.user is not None:
-        return redirect(get_role_home_url(g.user.role, g.user))
-
     if request.method == "POST":
         identifier = request.form.get("identifier", "").strip().lower()
         password = request.form.get("password", "")
@@ -54,7 +51,7 @@ def login():
             flash("Kullanıcı adı/e-posta veya şifre hatalı.", "danger")
             return render_template("auth/login.html", identifier=identifier)
 
-        # Oturumu yenile ve kullanıcıyı rol paneline (veya kurulum sihirbazına) yönlendir
+        # Eski oturumu tamamen temizle ve yeni kullanıcının rol paneline yönlendir
         csrf_keep = session.get("_csrf_token")
         session.clear()
         if csrf_keep:

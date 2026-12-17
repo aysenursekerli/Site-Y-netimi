@@ -93,6 +93,14 @@ def create_app(test_config=None):
     app.before_request(enforce_site_setup)
     app.before_request(validate_csrf)
 
+    @app.after_request
+    def prevent_stale_auth_cache(response):
+        # Tarayıcı geri tuşuyla eski oturuma ait önbelleklenmiş sayfaların görünmesini engelle
+        if not response.headers.get("Cache-Control"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
     # Jinja filtreleri ve global yardımcılar
     app.jinja_env.filters["tl"] = format_tl
     app.jinja_env.filters["dt_tr"] = format_dt_tr
